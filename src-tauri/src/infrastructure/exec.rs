@@ -453,9 +453,27 @@ pub async fn run_command_with_cancel_retry(
 mod tests {
     use super::*;
 
+    /// 跨平台执行一段 shell 脚本：Windows 用 `cmd /C`，类 Unix 用 `sh -c`。
+    fn shell_args(script: &str) -> (&'static str, Vec<String>) {
+        #[cfg(windows)]
+        {
+            ("cmd", vec!["/C".to_string(), script.to_string()])
+        }
+        #[cfg(not(windows))]
+        {
+            ("sh", vec!["-c".to_string(), script.to_string()])
+        }
+    }
+
+    async fn run_shell(script: &str, timeout_secs: u64) -> AppResult<String> {
+        let (bin, args) = shell_args(script);
+        let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        run_command(bin, &arg_refs, timeout_secs).await
+    }
+
     #[tokio::test]
     async fn test_run_command_success() {
-        let result = run_command("cmd", &["/C", "echo", "hello"], 30).await;
+        let result = run_shell("echo hello", 30).await;
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), "hello");
     }
@@ -472,14 +490,14 @@ mod tests {
 
     #[tokio::test]
     async fn test_run_command_with_timeout_success() {
-        let result = run_command("cmd", &["/C", "echo", "fast"], 5).await;
+        let result = run_shell("echo fast", 5).await;
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), "fast");
     }
 
     #[tokio::test]
     async fn test_run_command_exit_nonzero() {
-        let result = run_command("cmd", &["/C", "exit", "1"], 30).await;
+        let result = run_shell("exit 1", 30).await;
         assert!(result.is_err());
         match result.unwrap_err() {
             AppError::Command(msg) => assert!(msg.contains("exited with code")),
