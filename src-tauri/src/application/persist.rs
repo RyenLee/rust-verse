@@ -172,7 +172,7 @@ fn broadcast_env_change() {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 

@@ -29,8 +29,9 @@ jobs:
 
       - name: Layering guard (domain/application must not depend on infrastructure/tauri)
         run: |
-          grep -rnE 'use (crate::infrastructure|tauri)|crate::infrastructure::|tauri::' src-tauri/src/domain src-tauri/src/application
-          rc=$?
+          # `|| rc=$?` keeps `set -e` from aborting on grep's "no match" exit code 1
+          rc=0
+          grep -rnE 'use (crate::infrastructure|tauri)|crate::infrastructure::|tauri::' src-tauri/src/domain src-tauri/src/application || rc=$?
           if [ "$rc" -eq 0 ]; then
             echo "::error::layering violation: domain/application must not reference infrastructure or tauri"
             exit 1

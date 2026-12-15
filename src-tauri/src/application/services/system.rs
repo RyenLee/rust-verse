@@ -49,9 +49,9 @@ pub async fn uninstall_rustup(runner: &dyn CommandRunner, rustup: &str) -> AppRe
                 }
                 #[cfg(not(target_os = "windows"))]
                 {
-                    return Err(AppError::Command(
+                    Err(AppError::Command(
                         "Failed to uninstall rustup. Please close all Rust-related programs (editors, terminals, cargo processes, etc.) and try again.".to_string(),
-                    ));
+                    ))
                 }
                 #[cfg(target_os = "windows")]
                 {

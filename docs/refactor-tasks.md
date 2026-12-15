@@ -32,23 +32,30 @@
 ### A3. 拆分上帝文件 ✅ 已完成（2026-12-13）
 
 - [x] `infrastructure/db.rs`（约 1500 行）→ 按仓库接口拆为 `infrastructure/persistence/`（config/env/plugin/notification/settings 各自实现）
-  - `tables.rs`(15) / `simple.rs`(91) / `env_vars.rs`(79) / `config.rs`(203) / `migration.rs`(236) / `store.rs`(83) / `notifications.rs`(~350) / `mod.rs`(~380)；`db.rs` 保留为小型 re-export hub，全项目 `infrastructure::db::xxx` 调用点零改动
+  - `tables.rs`(15) / `simple.rs`(91) / `env_vars.rs`(79) / `config.rs`(203) / `migration.rs`(236) / `store.rs`(83) / `notifications.rs`(~350) / `persistence.rs`(~380)；`db.rs` 保留为小型 re-export hub，全项目 `infrastructure::db::xxx` 调用点零改动
 - [x] `lib.rs`（约 530 行）→ 启动装配抽离为 `startup.rs`（根模块，约 260 行）
   - `migrate_db_to_data_dir`/`try_migrate_from_toml`/`run_notification_cleanup` + setup 装配块（托盘、关闭隐藏、清理线程、镜像初始化）迁入；`lib.rs` 约 530 → 274 行
   - 放根模块而非 infrastructure 层，避免 infrastructure→interfaces 反向依赖
 - [x] 评估 `infrastructure/exec.rs` 与 `application/persist.rs` 的拆分
-  - `exec.rs` → `exec/`（mod.rs ~460 + cmd.rs 70 + mirror_env.rs ~50）：镜像环境缓存与命令构造解耦，pub 路径零改动
-  - `persist.rs` → `persist/`（mod.rs 200 + windows.rs 186 + unix.rs 124）：按平台 cfg 天然边界拆分，`application::persist::xxx` 引用点零改动
+  - `exec.rs` → `exec.rs` + `exec/`（`exec.rs` ~460 + `cmd.rs` 70 + `mirror_env.rs` ~50）：镜像环境缓存与命令构造解耦，pub 路径零改动
+  - `persist.rs` → `persist.rs` + `persist/`（`persist.rs` 200 + `windows.rs` 186 + `unix.rs` 124）：按平台 cfg 天然边界拆分，`application::persist::xxx` 引用点零改动
 - [x] 验收：`cargo test` 83/83 通过，分层门禁 CLEAN，`infrastructure/db/` 空遗留目录已确认无害
 
 ### A4.（可选）domain 按限界上下文重组 ✅ 已完成（2026-12-14）
 
 - [x] 现状按技术分文件（`parsing.rs` 383 行、`constants.rs` 185 行、`entity.rs` 164 行），可重组为 `domain/toolchain/`、`domain/mirror/`、`domain/plugin/` 等子目录，为未来拆多 crate 做准备
 - [x] 移动 5 文件（不拆散内容）：`entity/parsing/constants` → `domain/toolchain/`、`mirror/rustup_mirror` → `domain/mirror/`；横切件（error/repository/ports/logging/settings/notification/config_keys/base）留根不动；plugin 上下文 domain 无文件、跳过
-- [x] 新建 2 个 mod.rs（2018 风格，与 persistence/exec/persist 一致），83 处 use 路径更新（49 文件）；`domain::mirror::mirror` 同名嵌套按 clippy 要求加定向 `#[allow(clippy::module_inception)]`
+- [x] 新建 2 个模块声明文件 `domain/toolchain.rs` / `domain/mirror.rs`（2018 风格，与 persistence/exec/persist 一致；当时以 `mod.rs` 承载，A5 已改为同级声明文件），83 处 use 路径更新（49 文件）；`domain::mirror::mirror` 同名嵌套按 clippy 要求加定向 `#[allow(clippy::module_inception)]`
 - [x] 文档同步：architecture.md §3/§4 及 3 处残留旧路径、histver-architecture.md mermaid 路径
 - [x] 验收：`cargo check/clippy -D warnings/fmt --check/test`（126+9）全绿；CI Layering guard 为目录级 grep、自动覆盖新子目录
 - [x] **留档存疑点（拆 crate 时需再评估）**：`constants.rs` 含大量横切常量（url/table_name/proxy_env_var）、`entity.rs` 混多上下文实体（EnvVar/Locale/Notification）、`parsing.rs` 含 mirror 解析——聚类按映射执行，纯度留待真正拆分时处理
+
+### A5. 全项目移除 `mod.rs` ✅ 已完成（2026-12-15）
+
+- [x] 5 个 `mod.rs` 迁移为同级声明文件（内容不变、`use` 路径零改动）：`application/persist/` → `application/persist.rs`、`domain/mirror/` → `domain/mirror.rs`、`domain/toolchain/` → `domain/toolchain.rs`、`infrastructure/exec/` → `infrastructure/exec.rs`、`infrastructure/persistence/` → `infrastructure/persistence.rs`
+- [x] 父级 `application.rs` / `domain.rs` / `infrastructure.rs` 的 `pub mod xxx;` 自动解析到同级 `xxx.rs`，全项目无 `#[path]` 属性需要调整
+- [x] 验收：`cargo clippy --all-targets -- -D warnings`、`cargo fmt --check`、`cargo test`（126 单测 + 9 集成）全绿；`architecture.md` 目录树与文件职责表同步
+- [x] 结论：统一 Rust 2018+ 布局（`foo.rs` + `foo/`），仓库内不再存在任何 `mod.rs`
 
 ---
 

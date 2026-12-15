@@ -28,7 +28,7 @@
 
 **RustVerse** 是一个基于 Tauri 2.0 的桌面应用程序，提供 Rust 工具链的可视化版本管理。它是 `rustup` 的图形化前端，支持工具链的安装、卸载、切换，以及组件管理、Target 管理、Cargo 插件管理、镜像源切换（crm）、环境变量配置和历史版本浏览等功能。
 
-项目采用 **领域驱动设计（DDD）** 四层架构，依赖方向严格向内；跨层能力通过 **端口（Ports）** 抽象实现依赖倒置：`domain/` 定义 trait，`infrastructure/` 提供实现，命令层负责接线。顶层模块采用 Rust 2018+ 无 `mod.rs` 风格（`domain.rs` + `domain/`）；部分子模块（`persistence/`、`exec/`、`persist/`）以 `mod.rs` 聚合。
+项目采用 **领域驱动设计（DDD）** 四层架构，依赖方向严格向内；跨层能力通过 **端口（Ports）** 抽象实现依赖倒置：`domain/` 定义 trait，`infrastructure/` 提供实现，命令层负责接线。全项目采用 Rust 2018+ 无 `mod.rs` 风格：目录模块统一由同级 `foo.rs` 声明（`foo.rs` + `foo/`），不存在任何 `mod.rs`。
 
 ## 2. 技术栈
 
@@ -108,12 +108,12 @@ src-tauri/src/
 │   ├── ports.rs                    # 端口 trait：CommandRunner/QueryCachePort/Notifier/CancelHandle
 │   ├── repository.rs               # 数据仓库 trait 定义
 │   ├── settings.rs                 # 领域层设置模型 (UserSettings)
-│   ├── mirror/                     # 镜像限界上下文（A4 按上下文重组）
-│   │   ├── mod.rs                  # 聚合声明（2018 风格 mod.rs）
+│   ├── mirror.rs                   # 镜像限界上下文模块声明（A4 按上下文重组）
+│   ├── mirror/                     # 镜像限界上下文
 │   │   ├── mirror.rs               # 镜像名称/模式校验
 │   │   └── rustup_mirror.rs        # rustup 镜像源内置数据 (get_builtin_sources)
-│   └── toolchain/                  # 工具链限界上下文（A4 按上下文重组）
-│       ├── mod.rs                  # 聚合声明（2018 风格 mod.rs）
+│   ├── toolchain.rs                # 工具链限界上下文模块声明（A4 按上下文重组）
+│   └── toolchain/                  # 工具链限界上下文
 │       ├── entity.rs               # 所有领域实体（含收编的 EnvVarEntryConfig / LocaleMeta）
 │       ├── parsing.rs              # CLI 输出纯解析函数 + validate_rust_binary
 │       └── constants.rs            # 共享常量（事件名/URL/表名/日志模块/托盘等）
@@ -127,20 +127,20 @@ src-tauri/src/
 │   ├── env_check.rs                # 环境检测（rustup/cargo 发现）
 │   ├── env_var.rs                  # 环境变量元数据构建
 │   ├── locale.rs                   # 语言包扫描 + TTL 缓存
+│   ├── persist.rs                  # 环境变量持久化模块声明 + 平台分发 + 公共 API
 │   └── persist/                    # 环境变量持久化
-│       ├── mod.rs                  # 平台分发 + 公共 API
 │       ├── windows.rs              # Win 注册表实现
 │       └── unix.rs                 # Unix shell profile 实现
 │
 ├── infrastructure.rs               # 基础设施层模块声明
 ├── infrastructure/
+│   ├── persistence.rs              # redb 持久化 facade：open_or_create + 默认数据 seed + re-export
 │   ├── persistence/                # redb 持久化子层（原 db.rs 拆分，见 §6.1）
-│   │   ├── mod.rs                  # facade：open_or_create + 默认数据 seed + re-export
 │   │   ├── tables.rs simple.rs env_vars.rs config.rs
 │   │   ├── migration.rs store.rs notifications.rs
 │   ├── db.rs                       # 6 行 re-export hub（`infrastructure::db::*` 路径不变）
+│   ├── exec.rs                     # 公开 API + impl CommandRunner for AppHandle
 │   ├── exec/                       # 命令执行器（见 §6.3）
-│   │   ├── mod.rs                  # 公开 API + impl CommandRunner for AppHandle
 │   │   ├── cmd.rs                  # 命令构建 / 二进制解析 / stdout 行读取
 │   │   └── mirror_env.rs           # RUSTUP_* 镜像环境变量注入 + 缓存失效
 │   ├── config.rs                   # 应用配置模型（从 DB 组装）
@@ -248,7 +248,7 @@ application 服务消费的跨层能力抽象，全部在基础设施边缘实�
 
 | 端口                    | 方法要点                                                     | 实现位置                                            |
 | --------------------- | -------------------------------------------------------- | ----------------------------------------------- |
-| `CommandRunner`       | `run` / `run_allow_codes` / `run_with_cwd` / `run_streaming` / `run_streaming_retry` / `invalidate_mirror_env_cache` | `impl CommandRunner for AppHandle`（`infrastructure/exec/mod.rs`） |
+| `CommandRunner`       | `run` / `run_allow_codes` / `run_with_cwd` / `run_streaming` / `run_streaming_retry` / `invalidate_mirror_env_cache` | `impl CommandRunner for AppHandle`（`infrastructure/exec.rs`） |
 | `QueryCachePort`      | `get` / `set` / `invalidate_all`                         | `impl for QueryCache`（`infrastructure/query_cache.rs`） |
 | `Notifier`            | `notify(category, priority, key, params, action_route)`   | `impl Notifier for AppHandle`（`infrastructure/notifier.rs`） |
 | `CancelHandle`        | `is_cancelled()` / `cancelled()`（异步等待取消）                | `impl CancelHandle for TaskState`（`application/task_state.rs`） |
@@ -314,7 +314,7 @@ application 服务消费的跨层能力抽象，全部在基础设施边缘实�
 
 ### 5.3 `application/persist/` — 环境变量持久化
 
-平台特定实现，`persist_env_var()` / `remove_persisted_env_var()` / `is_env_var_persisted()` 自动分发（`mod.rs` 分发 + `windows.rs` / `unix.rs`），操作成功后经 `Notifier` 端口发通知：
+平台特定实现，`persist_env_var()` / `remove_persisted_env_var()` / `is_env_var_persisted()` 自动分发（`persist.rs` 分发 + `windows.rs` / `unix.rs`），操作成功后经 `Notifier` 端口发通知：
 
 | 平台          | 持久化方式                                                |
 | ----------- | ---------------------------------------------------- |
@@ -346,7 +346,7 @@ application 服务消费的跨层能力抽象，全部在基础设施边缘实�
 
 | 文件                | 职责                                          |
 | ----------------- | ------------------------------------------- |
-| `mod.rs`          | facade：`open_or_create` + 空库默认数据 seed + re-export 其余子模块 |
+| `persistence.rs`  | facade：`open_or_create` + 空库默认数据 seed + re-export 其余子模块 |
 | `tables.rs`       | redb 表定义（`SIMPLE` / `PLUGINS` / `ENV_VARS` 等）        |
 | `simple.rs`       | 简单 key-value CRUD + 官方插件白名单存储                    |
 | `env_vars.rs`     | 环境变量元数据 CRUD（按分类读取）                            |
@@ -383,7 +383,7 @@ application 服务消费的跨层能力抽象，全部在基础设施边缘实�
 
 ### 6.3 `infrastructure/exec/` — 命令执行器
 
-`mod.rs` 公开 API + `impl CommandRunner for AppHandle`；`cmd.rs` 负责命令构建/二进制解析/逐行读取；`mirror_env.rs` 负责镜像环境变量注入：
+`exec.rs` 公开 API + `impl CommandRunner for AppHandle`；`cmd.rs` 负责命令构建/二进制解析/逐行读取；`mirror_env.rs` 负责镜像环境变量注入：
 
 ```rust
 // 同步执行（捕获输出，带超时）
@@ -768,7 +768,7 @@ pnpm test:e2e
 - **新用例编排** → `application/services/<feature>.rs`，签名接收端口参数（`&dyn CommandRunner`、`&dyn QueryCachePort`、`&dyn Notifier` 等），不直接调用 `infrastructure::`
 - **新跨层能力** → 先在 `domain/ports.rs` 定义 trait（async 方法用 `BoxFuture`），再在 `infrastructure/`（或 `application/`，如 `CancelHandle`）实现，最后由命令层接线注入
 - **纯解析/校验函数** → `domain/toolchain/parsing.rs` 或 `domain/mirror/mirror.rs`；**新实体** → `domain/toolchain/entity.rs`
-- **数据库操作** → `infrastructure/persistence/` 扩展或新增子模块，并在 `persistence/mod.rs` re-export（`infrastructure/db.rs` hub 自动转发）
+- **数据库操作** → `infrastructure/persistence/` 扩展或新增子模块，并在 `persistence.rs` re-export（`infrastructure/db.rs` hub 自动转发）
 - **日志** → 通过 `domain::logging::logger()` 记录，不直接依赖 `infrastructure::logger`
 
 ### 12.4 依赖方向检查清单
@@ -784,7 +784,7 @@ pnpm test:e2e
 ### 12.5 代码规范
 
 - Rust edition 2024
-- 顶层模块采用 Rust 2018+ 无 `mod.rs` 风格（`domain.rs` + `domain/`）；`persistence/`、`exec/`、`persist/` 等子模块以 `mod.rs` 聚合
+- 全项目采用 Rust 2018+ 无 `mod.rs` 风格：目录模块由同级 `foo.rs` 声明并配合 `foo/` 目录（如 `infrastructure/exec.rs` + `infrastructure/exec/`）
 - `cargo clippy --all-targets -- -D warnings` 必须通过（warning 零容忍）
 - 生产路径禁止裸 `unwrap`/`expect`；锁毒化用 `unwrap_or_else(|e| e.into_inner())`，例外留 `// B1例外:` 注释
 - 所有公开类型实现 `Serialize` 以便 IPC 传输

@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 
 use crate::domain::error::{AppError, AppResult};
-use crate::domain::toolchain::constants::{path_segment, registry_key, system_binary, system_env};
+#[cfg(target_os = "windows")]
+use crate::domain::toolchain::constants::registry_key;
+use crate::domain::toolchain::constants::{path_segment, system_binary, system_env};
 
 /// Resolve CARGO_HOME and RUSTUP_HOME from environment variables.
 ///

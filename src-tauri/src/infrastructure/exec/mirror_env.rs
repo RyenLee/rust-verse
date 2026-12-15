@@ -18,6 +18,7 @@ fn get_cached_mirror_env() -> Arc<Vec<(String, String)>> {
     }
     // Build entries outside the lock — registry reads are blocking I/O and
     // must not run while holding the cache mutex.
+    #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
     let mut entries = Vec::new();
     for &var_name in rustup_mirror_var::ALL {
         if std::env::var(var_name).is_ok() {

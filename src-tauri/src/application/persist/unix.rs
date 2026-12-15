@@ -66,12 +66,11 @@ pub(super) fn list_persisted_env_vars_unix() -> AppResult<Vec<String>> {
     let content = std::fs::read_to_string(&shell_config).unwrap_or_default();
     let mut result = Vec::new();
     for line in content.lines() {
-        if line.contains(RUSTVERSE_MARKER) {
-            if let Some(name) = line.strip_prefix("export ") {
-                if let Some(name) = name.split('=').next() {
-                    result.push(name.trim().to_string());
-                }
-            }
+        if line.contains(RUSTVERSE_MARKER)
+            && let Some(name) = line.strip_prefix("export ")
+            && let Some(name) = name.split('=').next()
+        {
+            result.push(name.trim().to_string());
         }
     }
     Ok(result)

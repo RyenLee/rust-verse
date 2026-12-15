@@ -1,8 +1,6 @@
 use crate::application::services::system as system_svc;
 use crate::domain::error::{AppError, AppResult};
-use crate::domain::toolchain::constants::{
-    event_name, log_module, rustup_mirror_var, system_binary, system_env,
-};
+use crate::domain::toolchain::constants::{event_name, log_module, system_binary};
 use crate::domain::toolchain::entity::TerminalReinitResult;
 use crate::infrastructure::system::env::binary_exists;
 use crate::infrastructure::{installer, logger};
@@ -16,6 +14,7 @@ pub fn refresh_process_path_inner() -> AppResult<String> {
 
     #[cfg(target_os = "windows")]
     {
+        use crate::domain::toolchain::constants::{rustup_mirror_var, system_env};
         use crate::infrastructure::system::env::{read_system_env_var, read_user_env_var};
 
         let mut new_path_parts: Vec<String> = Vec::new();
