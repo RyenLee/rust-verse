@@ -36,6 +36,7 @@ describe('ComponentsView', () => {
         { name: 'clippy', installed: true },
         { name: 'miri', installed: false },
       ])
+      return Promise.resolve([])
     })
     const router = createTestRouter()
     const wrapper = mount(ComponentsView, {

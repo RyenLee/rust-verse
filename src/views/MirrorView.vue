@@ -16,6 +16,7 @@ import { useResponsiveListHeight } from '../composables/useResponsiveListHeight'
 import { useToast } from '../composables/useToast'
 import { useBackgroundTask } from '../composables/useBackgroundTask'
 import { useTerminalReinit } from '../composables/useTerminalReinit'
+import { extractErrorMessage } from '../composables/useError'
 
 const route = useRoute()
 
@@ -94,8 +95,8 @@ async function loadData() {
     mirrors.value = listResult
     currentMirror.value = currentResult || listResult.find(m => m.is_current)?.name || ''
     crmVersion.value = versionResult
-  } catch (e: any) {
-    error(t('mirror.message.loadFailed', { error: e?.message || String(e) }))
+  } catch (e: unknown) {
+    error(t('mirror.message.loadFailed', { error: extractErrorMessage(e) }))
   } finally {
     loading.value = false
   }
@@ -132,9 +133,9 @@ async function handleEnable() {
     success(t('mirror.message.installSuccess'))
     pageState.value = 'main'
     await loadData()
-  } catch (e: any) {
+  } catch (e: unknown) {
     installStatus.value = 'error'
-    const msg = e?.message || String(e)
+    const msg = extractErrorMessage(e)
     installLogs.value.push(`Error: ${msg}`)
     bgTask.finishTask('failed')
     error(t('mirror.message.installFailed', { error: msg }))
@@ -151,12 +152,12 @@ async function handleSwitch(name: string) {
     mirrors.value.forEach(m => (m.is_current = m.name === name))
     reinitTerminalSilent()
     success(t('mirror.message.switchSuccess', { name }))
-  } catch (e: any) {
+  } catch (e: unknown) {
     if (isBinaryNotFoundError(e)) {
       pageState.value = 'guide'
       error('crm 未安装，请先点击引导页安装')
     } else {
-      error(t('mirror.message.switchFailed', { error: e?.message || String(e) }))
+      error(t('mirror.message.switchFailed', { error: extractErrorMessage(e) }))
     }
   } finally {
     switchingMirror.value = ''
@@ -170,12 +171,12 @@ async function handleBest(mode: string) {
     await loadData()
     reinitTerminalSilent()
     success(t('mirror.message.bestSuccess'))
-  } catch (e: any) {
+  } catch (e: unknown) {
     if (isBinaryNotFoundError(e)) {
       pageState.value = 'guide'
       error('crm 未安装，请先点击引导页安装')
     } else {
-      error(t('mirror.message.bestFailed', { error: e?.message || String(e) }))
+      error(t('mirror.message.bestFailed', { error: extractErrorMessage(e) }))
     }
   } finally {
     bestLoading.value = ''
@@ -191,12 +192,12 @@ async function handleDefault() {
     await loadData()
     reinitTerminalSilent()
     success(t('mirror.message.defaultSuccess'))
-  } catch (e: any) {
+  } catch (e: unknown) {
     if (isBinaryNotFoundError(e)) {
       pageState.value = 'guide'
       error('crm 未安装，请先点击引导页安装')
     } else {
-      error(t('mirror.message.defaultFailed', { error: e?.message || String(e) }))
+      error(t('mirror.message.defaultFailed', { error: extractErrorMessage(e) }))
     }
   } finally {
     bestLoading.value = ''
@@ -208,12 +209,12 @@ async function handleTestAll() {
   try {
     const result = await doTest()
     applyLatencyResults(result.latencies)
-  } catch (e: any) {
+  } catch (e: unknown) {
     if (isBinaryNotFoundError(e)) {
       pageState.value = 'guide'
       error('crm 未安装，请先点击引导页安装')
     } else {
-      error(t('mirror.message.testFailed', { error: e?.message || String(e) }))
+      error(t('mirror.message.testFailed', { error: extractErrorMessage(e) }))
     }
   } finally {
     testingAll.value = false
@@ -225,12 +226,12 @@ async function handleTestOne(name: string) {
   try {
     const result = await doTest(name)
     applyLatencyResults(result.latencies)
-  } catch (e: any) {
+  } catch (e: unknown) {
     if (isBinaryNotFoundError(e)) {
       pageState.value = 'guide'
       error('crm 未安装，请先点击引导页安装')
     } else {
-      error(t('mirror.message.testFailed', { error: e?.message || String(e) }))
+      error(t('mirror.message.testFailed', { error: extractErrorMessage(e) }))
     }
   } finally {
     testingMirror.value = ''
@@ -251,9 +252,11 @@ function getDownloadMs(name: string): number | null {
   return latencyMap.value[name]?.download_ms ?? null
 }
 
-function isBinaryNotFoundError(e: any): boolean {
-  const msg = e?.message || ''
-  const kind = e?.kind || ''
+function isBinaryNotFoundError(e: unknown): boolean {
+  if (typeof e !== 'object' || e === null) return false
+  const obj = e as Record<string, unknown>
+  const msg = typeof obj.message === 'string' ? obj.message : ''
+  const kind = typeof obj.kind === 'string' ? obj.kind : ''
   return kind === 'binary_not_found' || msg.includes('not found') || msg.includes('program not found')
 }
 

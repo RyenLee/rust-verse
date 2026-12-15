@@ -15,6 +15,7 @@ import { useDataRefresh } from '../composables/useDataRefresh'
 import { useToolchainOptions } from '../composables/useToolchainOptions'
 import { useBackgroundTask } from '../composables/useBackgroundTask'
 import { useToast } from '../composables/useToast'
+import { extractErrorMessage } from '../composables/useError'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -24,7 +25,6 @@ const {
   installToolchain: doInstall,
   uninstallToolchain: doUninstall,
   setDefaultToolchain: doSetDefault,
-  checkUpdate: doCheck,
   updateAll: doUpdateAll,
   updateRustup: doUpdateRustup,
 } = useRustup()
@@ -91,9 +91,9 @@ async function installToolchain() {
     bgTask.finishTask('completed')
     notifyToolchainChange()
     await refresh()
-  } catch (e: any) {
+  } catch (e: unknown) {
     installStatus.value = 'error'
-    installLogs.value.push(`Error: ${e?.message || e?.toString?.() || String(e)}`)
+    installLogs.value.push(`Error: ${extractErrorMessage(e)}`)
     bgTask.finishTask('failed')
   } finally {
     installing.value = false
@@ -108,8 +108,8 @@ async function uninstallToolchain(name: string) {
     notifyToolchainChange()
     await refresh()
     toast.success(t('toolchains.dialog.uninstallSuccess', { name }))
-  } catch (e: any) {
-    toast.error(e?.message || e?.toString?.() || String(e))
+  } catch (e: unknown) {
+    toast.error(extractErrorMessage(e))
   } finally {
     uninstalling.value = false
   }
@@ -174,9 +174,9 @@ async function updateAll() {
     bgTask.finishTask('completed')
     notifyToolchainChange()
     await refresh()
-  } catch (e: any) {
+  } catch (e: unknown) {
     updateStatus.value = 'error'
-    updateLogs.value.push(`Error: ${e?.message || String(e)}`)
+    updateLogs.value.push(`Error: ${extractErrorMessage(e)}`)
     bgTask.finishTask('failed')
   } finally {
     updating.value = false
@@ -199,9 +199,9 @@ async function updateRustup() {
     bgTask.finishTask('completed')
     notifyToolchainChange()
     await refresh()
-  } catch (e: any) {
+  } catch (e: unknown) {
     updateStatus.value = 'error'
-    updateLogs.value.push(`Error: ${e?.message || String(e)}`)
+    updateLogs.value.push(`Error: ${extractErrorMessage(e)}`)
     bgTask.finishTask('failed')
   } finally {
     updatingRustup.value = false
@@ -318,7 +318,7 @@ onActivated(() => {
         {{ t('toolchains.action.installNew') }}
       </BaseButton>
 
-      <div class="relative" ref="updateDropdownRef">
+      <div ref="updateDropdownRef" class="relative">
         <BaseButton
           variant="secondary"
           :loading="updating || updatingRustup"
@@ -485,7 +485,7 @@ onActivated(() => {
       :confirm-label="t('common.action.uninstall')"
       :danger="true"
       :loading="uninstalling"
-      @confirm="uninstallToolchain(confirmUninstall!)"
+      @confirm="confirmUninstall && uninstallToolchain(confirmUninstall)"
       @cancel="confirmUninstall = null"
     />
 

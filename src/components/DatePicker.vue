@@ -3,8 +3,8 @@
  * DatePicker — Single date selection with dropdown calendar.
  * Uses the shared useCalendar composable for calendar grid generation.
  */
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
-import { useCalendar, fmtDate, parseDate, WEEK_DAYS } from '../composables/useCalendar'
+import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { useCalendar, fmtDate, WEEK_DAYS } from '../composables/useCalendar'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -36,8 +36,6 @@ const inputRef = ref<HTMLInputElement | null>(null)
 const cal = useCalendar()
 
 // ──────────────────────── Derived ─────────────────────────────────
-
-const selectedDate = computed(() => parseDate(props.modelValue))
 
 // ──────────────────────── Actions ────────────────────────────────
 

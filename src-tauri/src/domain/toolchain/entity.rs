@@ -195,3 +195,52 @@ pub struct RustupMirrorSource {
     pub update_root: String,
     pub is_builtin: bool,
 }
+
+// ── Config Value Objects ──
+
+/// Metadata for a single environment variable entry in config.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct EnvVarEntryConfig {
+    /// Recommended value
+    pub rec: Option<String>,
+    /// Default value
+    pub def: Option<String>,
+    /// Short description of what the variable does
+    pub description: String,
+    /// Important notes / warnings
+    pub notes: String,
+}
+
+/// Metadata for a locale (display names).
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct LocaleMeta {
+    pub name: String,
+    pub english_name: String,
+}
+
+// ── Config Values (batch readers) ──
+
+/// Typed event-name config values (streaming progress event names).
+#[derive(Debug, Clone)]
+pub struct EventsConfigValues {
+    pub install_log: String,
+    pub install_finished: String,
+    pub plugin_install_log: String,
+    pub plugin_install_finished: String,
+    pub update_log: String,
+    pub update_finished: String,
+}
+
+/// Typed parsing marker config values.
+#[derive(Debug, Clone)]
+pub struct ParsingConfigValues {
+    pub default_marker: String,
+    pub active_marker: String,
+    pub installed_marker: String,
+    pub no_overrides: String,
+    pub up_to_date: String,
+    pub update_available: String,
+    pub version_separator: String,
+    pub status_separator: String,
+    pub cargo_prefix: String,
+}

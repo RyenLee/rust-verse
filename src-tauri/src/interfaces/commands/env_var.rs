@@ -14,13 +14,11 @@ use tauri::{AppHandle, State};
 
 use crate::application::env_var as env_var_svc;
 use crate::domain::error::{AppError, AppResult};
-use crate::domain::notification::{Category, NotificationKey, Priority};
-use crate::infrastructure::notifier;
 use crate::state::AppState;
 
 // Re-export types for backward compatibility with lib.rs imports
 #[allow(unused_imports)]
-pub use crate::domain::entity::{EnvVarEntry, EnvVarInfo, EnvVarMeta};
+pub use crate::domain::toolchain::entity::{EnvVarEntry, EnvVarInfo, EnvVarMeta};
 
 /// List all known Rust environment variables with their current values.
 #[tauri::command]
@@ -63,33 +61,15 @@ pub fn get_env_var(name: String) -> EnvVarEntry {
 /// Special variables like `RUST_LOG` will trigger additional actions (e.g. log level change).
 #[tauri::command]
 pub fn set_env_var(app: AppHandle, name: String, value: String) -> AppResult<EnvVarEntry> {
-    if name.is_empty() {
-        return Err(AppError::Config(
-            "Variable name cannot be empty".to_string(),
-        ));
-    }
-    if name.contains('=') || name.contains('\0') {
-        return Err(AppError::Config(
-            "Variable name contains invalid characters".to_string(),
-        ));
-    }
+    env_var_svc::validate_env_var_name(&name)?;
 
     unsafe {
         env::set_var(&name, &value);
     }
 
-    let _ = crate::application::persist::persist_env_var(&name, &value);
+    let _ = crate::application::persist::persist_env_var_silent(&name, &value);
 
-    env_var_svc::handle_special_env_var_set(&name, &value);
-
-    notifier::notify(
-        &app,
-        Category::Operation,
-        Priority::Low,
-        NotificationKey::EnvVarSet,
-        &[("name", &name), ("value", &value)],
-        Some("/env-vars"),
-    );
+    env_var_svc::handle_special_env_var_set(&app, &name, &value);
 
     Ok(EnvVarEntry {
         name,
@@ -116,18 +96,9 @@ pub fn remove_env_var(app: AppHandle, name: String) -> AppResult<EnvVarEntry> {
         env::remove_var(&name);
     }
 
-    let _ = crate::application::persist::remove_persisted_env_var(&name);
+    let _ = crate::application::persist::remove_persisted_env_var_silent(&name);
 
-    env_var_svc::handle_special_env_var_remove(&name);
-
-    notifier::notify(
-        &app,
-        Category::Operation,
-        Priority::Low,
-        NotificationKey::EnvVarRemoved,
-        &[("name", &name)],
-        Some("/env-vars"),
-    );
+    env_var_svc::handle_special_env_var_remove(&app, &name);
 
     Ok(EnvVarEntry {
         name,
@@ -141,6 +112,7 @@ pub fn remove_env_var(app: AppHandle, name: String) -> AppResult<EnvVarEntry> {
 /// If `old_category` is provided and differs from `category`, the old entry
 /// is deleted first (handles category change / rename).
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // A2留档: 9 参数为前端既有 invoke 契约
 pub fn update_env_var_meta(
     state: State<'_, AppState>,
     category: String,
@@ -152,32 +124,17 @@ pub fn update_env_var_meta(
     old_category: Option<String>,
     old_name: Option<String>,
 ) -> AppResult<()> {
-    if name.is_empty() {
-        return Err(AppError::Config(
-            "Variable name cannot be empty".to_string(),
-        ));
-    }
-
-    let entry = crate::infrastructure::config::EnvVarEntryConfig {
+    env_var_svc::update_env_var_meta(
+        &*state.store,
+        category,
+        name,
+        description,
         rec,
         def,
-        description,
         notes,
-    };
-
-    // If category or name changed, delete the old entry first
-    if let Some(old_cat) = old_category {
-        let old_n = old_name.as_deref().unwrap_or(&name);
-        if old_cat != category || old_n != name {
-            let _ = (&*state.store).delete_env_var_meta(&old_cat, old_n);
-        }
-    }
-
-    (&*state.store)
-        .set_env_var_meta(&category, &name, &entry)
-        .map_err(|e| AppError::Config(format!("failed to update env var meta: {e}")))?;
-
-    Ok(())
+        old_category,
+        old_name,
+    )
 }
 
 /// Delete an environment variable metadata entry from the database.
@@ -187,7 +144,7 @@ pub fn delete_env_var_meta(
     category: String,
     name: String,
 ) -> AppResult<()> {
-    (&*state.store)
+    (*state.store)
         .delete_env_var_meta(&category, &name)
         .map_err(|e| AppError::Config(format!("failed to delete env var meta: {e}")))?;
     Ok(())

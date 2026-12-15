@@ -37,6 +37,7 @@ export interface CargoPluginInfo {
   crate_name: string
   version: string
   is_official: boolean
+  update_available?: boolean
 }
 
 export interface SearchResult {

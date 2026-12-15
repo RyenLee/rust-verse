@@ -10,6 +10,7 @@ export default {
     select: '选择',
     loadMore: '加载更多',
     loadingMore: '加载中...',
+    retry: '重试',
   },
   filter: {
     dateFrom: '起始日期',
@@ -29,6 +30,7 @@ export default {
   },
   error: {
     syncHint: '请检查网络连接后重试，或切换到其他频道。',
+    timeoutHint: '历史版本数据尚未同步，可能是下载 manifests.txt 时网络超时。请检查网络或代理设置后重试。',
   },
   progress: {
     title: '正在安装历史版本',

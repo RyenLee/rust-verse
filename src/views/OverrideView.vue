@@ -86,13 +86,13 @@ onMounted(refresh)
           :placeholder="t('overrides.placeholder.dirPath')"
           class="flex-1 min-w-0 bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-200 rounded-lg px-3 py-2 border border-gray-200 dark:border-gray-600 h-9 text-sm font-mono"
         />
-        <BaseButton variant="secondary" @click="browseDir" class="h-9 shrink-0">
+        <BaseButton variant="secondary" class="h-9 shrink-0" @click="browseDir">
           {{ t('common.action.browse') }}
         </BaseButton>
       </div>
       <div class="flex items-center justify-between">
         <ToolchainSelector v-model="selectedToolchain" :toolchains="toolchains" />
-        <BaseButton :disabled="!dirPath || !selectedToolchain" @click="setOverride" class="h-9">
+        <BaseButton :disabled="!dirPath || !selectedToolchain" class="h-9" @click="setOverride">
           {{ t('common.action.set') }}
         </BaseButton>
       </div>

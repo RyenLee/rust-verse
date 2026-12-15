@@ -52,7 +52,7 @@ graph TD
     I -->|读写| S[AppState.db]
     I -->|网络获取| R[rs-histver 0.4.2]
     I -->|发布通知| N[notifier]
-    I -->|使用| E[domain::entity::HistRelease]
+    I -->|使用| E[domain::toolchain::entity::HistRelease]
     R -->|HTTP| SRV[Rust 发行版 API]
 ```
 

@@ -15,6 +15,8 @@ withDefaults(
   }>(),
   {
     visible: true,
+    confirmLabel: undefined,
+    danger: false,
     loading: false,
   }
 )

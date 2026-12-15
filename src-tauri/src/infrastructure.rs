@@ -14,6 +14,7 @@ pub mod installer;
 pub mod json_store;
 pub mod logger;
 pub mod notifier;
+pub mod persistence;
 pub mod pool;
 pub mod proxy;
 pub mod query_cache;

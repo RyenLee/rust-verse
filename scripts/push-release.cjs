@@ -4,40 +4,7 @@ const { execSync, spawnSync } = require('child_process')
 const fs = require('fs')
 const path = require('path')
 
-function readVersion() {
-  const pkgPath = path.join(process.cwd(), 'package.json')
-  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'))
-  return pkg.version
-}
-
-function readChangesForVersion(version) {
-  const changesPath = path.join(process.cwd(), 'CHANGES.md')
-  try {
-    const content = fs.readFileSync(changesPath, 'utf8')
-    const lines = content.split('\n')
-    const result = []
-    let inVersion = false
-    let bracketCount = 0
-
-    for (const line of lines) {
-      if (line.match(/^## \[.*\]/)) {
-        if (inVersion) break
-        if (line.includes(`[${version}]`)) {
-          inVersion = true
-          continue
-        }
-      }
-      if (inVersion) {
-        result.push(line)
-      }
-    }
-
-    const changes = result.join('\n').trim()
-    return changes || `Release v${version}`
-  } catch {
-    return `Release v${version}`
-  }
-}
+const { readVersion, readReleaseNotes } = require('./lib/release-info.cjs')
 
 function run(cmd, dryRun) {
   if (dryRun) {
@@ -162,7 +129,7 @@ function main() {
 
     const version = readVersion()
     const tag = `v${version}`
-    const changes = readChangesForVersion(version)
+    const changes = readReleaseNotes(version)
 
     console.log(`Version: ${version}`)
     console.log(`Tag: ${tag}`)

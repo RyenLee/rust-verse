@@ -5,12 +5,11 @@
 
 pub mod base;
 pub mod config_keys;
-pub mod constants;
-pub mod entity;
 pub mod error;
+pub mod logging;
 pub mod mirror;
 pub mod notification;
-pub mod parsing;
+pub mod ports;
 pub mod repository;
-pub mod rustup_mirror;
 pub mod settings;
+pub mod toolchain;

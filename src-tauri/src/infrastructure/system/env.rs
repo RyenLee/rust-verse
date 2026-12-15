@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
-use crate::domain::constants::{path_segment, registry_key, system_binary, system_env};
 use crate::domain::error::{AppError, AppResult};
+use crate::domain::toolchain::constants::{path_segment, registry_key, system_binary, system_env};
 
 /// Resolve CARGO_HOME and RUSTUP_HOME from environment variables.
 ///
@@ -21,13 +21,17 @@ pub fn resolve_rust_homes() -> (Option<String>, Option<String>) {
     {
         let cargo_from_registry = cargo_from_env
             .is_none()
-            .then(|| read_user_env_var(system_env::CARGO_HOME).or_else(|| read_system_env_var(system_env::CARGO_HOME)))
+            .then(|| {
+                read_user_env_var(system_env::CARGO_HOME)
+                    .or_else(|| read_system_env_var(system_env::CARGO_HOME))
+            })
             .flatten();
 
         let rustup_from_registry = rustup_from_env
             .is_none()
             .then(|| {
-                read_user_env_var(system_env::RUSTUP_HOME).or_else(|| read_system_env_var(system_env::RUSTUP_HOME))
+                read_user_env_var(system_env::RUSTUP_HOME)
+                    .or_else(|| read_system_env_var(system_env::RUSTUP_HOME))
             })
             .flatten();
 
@@ -38,7 +42,7 @@ pub fn resolve_rust_homes() -> (Option<String>, Option<String>) {
             .or(rustup_from_registry)
             .or_else(|| default_rustup.map(|p| p.to_string_lossy().to_string()));
 
-        return (cargo, rustup);
+        (cargo, rustup)
     }
 
     #[cfg(not(target_os = "windows"))]
@@ -112,27 +116,6 @@ pub fn binary_exists(name: &str) -> bool {
     find_binary(name).is_ok()
 }
 
-/// Validate that a binary name/path is a known Rust toolchain binary.
-///
-/// This prevents arbitrary command execution by rejecting unexpected
-/// binary names passed from the frontend. Only `rustup` and `cargo`
-/// (with or without `.exe` suffix and absolute path) are allowed.
-pub fn validate_rust_binary(name: &str) -> Result<(), String> {
-    // Extract the file stem (e.g. "rustup" from "C:\Users\...\.cargo\bin\rustup.exe")
-    let stem = std::path::Path::new(name)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or(name);
-
-    match stem {
-        system_binary::RUSTUP | system_binary::CARGO => Ok(()),
-        other => Err(format!(
-            "invalid binary name '{other}': only '{}' and '{}' are allowed",
-            system_binary::RUSTUP, system_binary::CARGO
-        )),
-    }
-}
-
 /// Add `.exe` suffix on Windows.
 fn format_bin_name(name: &str) -> String {
     if cfg!(target_os = "windows") && !name.ends_with(system_binary::WINDOWS_EXE_SUFFIX) {
@@ -153,10 +136,7 @@ pub fn read_system_env_var(name: &str) -> Option<String> {
 
     let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
     let env = hklm
-        .open_subkey_with_flags(
-            registry_key::SYSTEM_ENV,
-            KEY_READ,
-        )
+        .open_subkey_with_flags(registry_key::SYSTEM_ENV, KEY_READ)
         .ok()?;
 
     env.get_value(name).ok()
@@ -171,7 +151,9 @@ pub fn read_user_env_var(name: &str) -> Option<String> {
     use winreg::enums::{HKEY_CURRENT_USER, KEY_READ};
 
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-    let env = hkcu.open_subkey_with_flags(registry_key::USER_ENV, KEY_READ).ok()?;
+    let env = hkcu
+        .open_subkey_with_flags(registry_key::USER_ENV, KEY_READ)
+        .ok()?;
     env.get_value(name).ok()
 }
 

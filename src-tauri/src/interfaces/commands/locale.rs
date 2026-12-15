@@ -4,6 +4,7 @@
 
 use crate::application::locale as locale_svc;
 use crate::domain::error::AppResult;
+use tauri::Manager;
 
 // Re-export for backward compatibility
 #[allow(unused_imports)]
@@ -17,24 +18,25 @@ pub fn list_available_locales(
     state: tauri::State<'_, LocaleScanState>,
     force_refresh: Option<bool>,
 ) -> Vec<LocaleInfo> {
-    locale_svc::get_locales_from_config_or_db(&app, &state, force_refresh.unwrap_or(false))
-}
-
-/// Tauri command: Validate a locale code against discovered locales.
-#[tauri::command]
-pub fn validate_locale(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, LocaleScanState>,
-    locale: String,
-) -> bool {
-    let locales = locale_svc::get_locales_from_config_or_db(&app, &state, false);
-    locales.iter().any(|l| l.code == locale)
+    let app_state = app.try_state::<crate::state::AppState>();
+    let store = app_state
+        .as_ref()
+        .map(|s| &*s.store as &dyn crate::domain::repository::ConfigRepository);
+    let resource_dir = app.path().resource_dir().ok();
+    locale_svc::get_locales_from_config_or_db(
+        store,
+        resource_dir.as_deref(),
+        &state,
+        force_refresh.unwrap_or(false),
+    )
 }
 
 /// Get the current persisted locale.
 #[tauri::command]
-pub fn get_locale(app: tauri::AppHandle) -> String {
-    let config = locale_svc::load_locale_config(&app);
+pub fn get_locale() -> String {
+    let config = locale_svc::load_locale_config(
+        crate::infrastructure::app_paths::app_paths().locale_config_path(),
+    );
     config.current_locale
 }
 
@@ -48,23 +50,16 @@ pub fn set_locale(
     app_state: tauri::State<'_, crate::state::AppState>,
     locale: String,
 ) -> AppResult<()> {
-    if !validate_locale(app.clone(), scan_state, locale.clone()) {
-        return Err(crate::domain::error::AppError::Config(format!(
-            "Unsupported locale: {locale}. Ensure the locale folder exists in src/locales/ with a valid index.ts file."
-        )));
-    }
-
-    // Sync runtime locale so notifier renders messages in the right language
-    if let Ok(mut current) = app_state.locale.lock() {
-        *current = locale.clone();
-    }
-
-    let config = locale_svc::LocaleConfigFile {
-        current_locale: locale,
-        last_modified: locale_svc::chrono_now_rfc3339(),
-    };
-
-    locale_svc::save_locale_config(&app, &config)
+    let store = Some(&*app_state.store as &dyn crate::domain::repository::ConfigRepository);
+    let resource_dir = app.path().resource_dir().ok();
+    locale_svc::set_locale(
+        store,
+        resource_dir.as_deref(),
+        &scan_state,
+        &app_state.locale,
+        crate::infrastructure::app_paths::app_paths().locale_config_path(),
+        locale,
+    )
 }
 
 #[cfg(test)]

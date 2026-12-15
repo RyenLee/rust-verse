@@ -266,3 +266,146 @@ impl NotificationKey {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_is_category_enabled_false_when_master_switch_off() {
+        let config = NotificationsConfig {
+            enabled: false,
+            install_progress: true,
+            system_updates: true,
+            operation_events: true,
+            ..Default::default()
+        };
+        assert!(!config.is_category_enabled(Category::Install));
+        assert!(!config.is_category_enabled(Category::Update));
+        assert!(!config.is_category_enabled(Category::Operation));
+    }
+
+    #[test]
+    fn test_is_category_enabled_maps_each_category_to_its_flag() {
+        let config = NotificationsConfig {
+            enabled: true,
+            install_progress: true,
+            system_updates: false,
+            operation_events: false,
+            ..Default::default()
+        };
+        assert!(config.is_category_enabled(Category::Install));
+        assert!(!config.is_category_enabled(Category::Update));
+        assert!(!config.is_category_enabled(Category::Operation));
+
+        let config = NotificationsConfig {
+            enabled: true,
+            install_progress: false,
+            system_updates: false,
+            operation_events: true,
+            ..Default::default()
+        };
+        assert!(!config.is_category_enabled(Category::Install));
+        assert!(!config.is_category_enabled(Category::Update));
+        assert!(config.is_category_enabled(Category::Operation));
+    }
+
+    #[test]
+    fn test_notifications_config_validate_accepts_valid_priorities() {
+        for priority in ["high", "medium", "low"] {
+            let config = NotificationsConfig {
+                default_priority: priority.to_string(),
+                ..Default::default()
+            };
+            assert!(config.validate().is_ok());
+        }
+    }
+
+    #[test]
+    fn test_notifications_config_validate_rejects_invalid_priority() {
+        let config = NotificationsConfig {
+            default_priority: "urgent".to_string(),
+            ..Default::default()
+        };
+        let err = config.validate().unwrap_err();
+        assert!(err.contains("'urgent'"));
+        assert!(err.contains("Must be one of: high, medium, low"));
+    }
+
+    #[test]
+    fn test_notifications_config_serde_applies_defaults() {
+        let config: NotificationsConfig = serde_json::from_str("{}").unwrap();
+        assert!(!config.enabled);
+        assert!(!config.install_progress);
+        assert!(!config.system_updates);
+        assert!(!config.operation_events);
+        assert_eq!(config.default_priority, "medium");
+        assert_eq!(config.auto_cleanup_minutes, 0);
+    }
+
+    #[test]
+    fn test_notifications_config_serde_auto_cleanup_days_alias() {
+        let config: NotificationsConfig =
+            serde_json::from_str(r#"{"auto_cleanup_days": 30}"#).unwrap();
+        assert_eq!(config.auto_cleanup_minutes, 30);
+    }
+
+    #[test]
+    fn test_category_serde_uses_renamed_lowercase_values() {
+        assert_eq!(
+            serde_json::to_string(&Category::Install).unwrap(),
+            "\"install\""
+        );
+        assert_eq!(
+            serde_json::to_string(&Category::Update).unwrap(),
+            "\"update\""
+        );
+        assert_eq!(
+            serde_json::to_string(&Category::Operation).unwrap(),
+            "\"operation\""
+        );
+        let parsed: Category = serde_json::from_str("\"update\"").unwrap();
+        assert_eq!(parsed, Category::Update);
+    }
+
+    #[test]
+    fn test_priority_serde_uses_renamed_lowercase_values() {
+        assert_eq!(serde_json::to_string(&Priority::High).unwrap(), "\"high\"");
+        assert_eq!(
+            serde_json::to_string(&Priority::Medium).unwrap(),
+            "\"medium\""
+        );
+        assert_eq!(serde_json::to_string(&Priority::Low).unwrap(), "\"low\"");
+        let parsed: Priority = serde_json::from_str("\"low\"").unwrap();
+        assert_eq!(parsed, Priority::Low);
+    }
+
+    #[test]
+    fn test_notification_key_i18n_key_mappings() {
+        assert_eq!(
+            NotificationKey::ToolchainInstalled.i18n_key(),
+            "toolchain_installed"
+        );
+        assert_eq!(
+            NotificationKey::MirrorSwitched.i18n_key(),
+            "mirror_switched"
+        );
+        assert_eq!(
+            NotificationKey::EnvCheckFailed.i18n_key(),
+            "env_check_failed"
+        );
+    }
+
+    #[test]
+    fn test_new_notification_serde_defaults_optional_fields() {
+        let json = r#"{"category":"install","priority":"high"}"#;
+        let notif: NewNotification = serde_json::from_str(json).unwrap();
+        assert_eq!(notif.category, Category::Install);
+        assert_eq!(notif.priority, Priority::High);
+        assert_eq!(notif.title, "");
+        assert_eq!(notif.body, "");
+        assert!(notif.notif_key.is_none());
+        assert!(notif.params_json.is_none());
+        assert!(notif.action_route.is_none());
+    }
+}

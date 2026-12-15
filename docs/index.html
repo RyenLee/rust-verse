@@ -1002,14 +1002,14 @@
         <div class="hero-version">
           <span class="ver-label" data-lang="zh-CN">最新版本</span>
           <span class="ver-label" data-lang="en">Latest</span>
-          <span class="ver-num">v1.4.5</span>
+          <span class="ver-num">v1.5.0</span>
           <span class="ver-sep"></span>
-          <span class="ver-date">2026-07-20</span>
+          <span class="ver-date">2026-12-15</span>
         </div>
         <div class="cta-row">
           <a
             class="btn btn-primary"
-            href="https://github.com/RyenLee/rust-verse/releases/tag/v1.4.5"
+            href="https://github.com/RyenLee/rust-verse/releases/tag/v1.5.0"
             target="_blank"
             rel="noopener"
           >
@@ -1325,14 +1325,73 @@
           <h2 class="section-title" data-lang="en">Release History</h2>
         </div>
         <div class="changelog-timeline">
+          <!-- v1.5.0 -->
+          <div class="release-entry">
+            <div class="release-dot"></div>
+            <div class="release-head">
+              <span class="release-ver">v1.5.0</span>
+              <span class="release-date">2026-12-15</span>
+              <span class="release-latest" data-lang="zh-CN">最新</span>
+              <span class="release-latest" data-lang="en">Latest</span>
+            </div>
+            <div class="change-group">
+              <span class="change-group-label label-improved" data-lang="zh-CN">改进</span>
+              <span class="change-group-label label-improved" data-lang="en">Improved</span>
+              <ul class="change-list">
+                <li data-lang="zh-CN">
+                  架构重构 — 拆分单体模块（db.rs → persistence/、lib.rs → startup.rs），新增
+                  application/services 编排层与 domain ports 依赖倒置，命令层保持薄转发
+                </li>
+                <li data-lang="en">
+                  Architecture refactor — Split monoliths (db.rs → persistence/, lib.rs → startup.rs); added
+                  application/services orchestration layer and domain ports for dependency inversion; Tauri commands
+                  remain thin adapters
+                </li>
+                <li data-lang="zh-CN">
+                  依赖升级 — 前端 33 个依赖升至最新（Pinia 4、Vitest 5、Playwright 1.66），Rust 侧 Tauri
+                  2.13、redb 5 等约 290 项传递依赖
+                </li>
+                <li data-lang="en">
+                  Dependency upgrades — 33 npm dependencies to latest (Pinia 4, Vitest 5, Playwright 1.66); ~290 Rust
+                  transitive crates including Tauri 2.13 and redb 5
+                </li>
+                <li data-lang="zh-CN">
+                  质量门禁与测试 — CI 增加 Rust fmt/clippy/test 与前端 lint/type-check；测试扩展至 126 单测 +
+                  9 集成 + 21 E2E
+                </li>
+                <li data-lang="en">
+                  Quality gates &amp; tests — CI adds Rust fmt/clippy/test plus frontend lint/type-check; suite
+                  expanded to 126 unit + 9 integration + 21 E2E tests
+                </li>
+                <li data-lang="zh-CN">
+                  依赖安全加固 — 12 条定向 override 将 npm 安全公告从 23 项降至 1 项（剩余 1 项为无补丁低危）
+                </li>
+                <li data-lang="en">
+                  Dependency security — 12 targeted overrides cut npm advisories from 23 to 1 (the remaining low
+                  severity has no upstream patch)
+                </li>
+              </ul>
+            </div>
+            <div class="change-group">
+              <span class="change-group-label label-fixed" data-lang="zh-CN">修复</span>
+              <span class="change-group-label label-fixed" data-lang="en">Fixed</span>
+              <ul class="change-list">
+                <li data-lang="zh-CN">
+                  通知计数与分页 — 修复删除后计数失真问题，以及分页在首页少返回一行、删除后偏移错位的问题
+                </li>
+                <li data-lang="en">
+                  Notification count &amp; pagination — Fixed stale count after deletes, and the off-by-one that
+                  returned one fewer row on the first page and misaligned offsets after deletions
+                </li>
+              </ul>
+            </div>
+          </div>
           <!-- v1.4.5 -->
           <div class="release-entry">
             <div class="release-dot"></div>
             <div class="release-head">
               <span class="release-ver">v1.4.5</span>
               <span class="release-date">2026-07-20</span>
-              <span class="release-latest" data-lang="zh-CN">最新</span>
-              <span class="release-latest" data-lang="en">Latest</span>
             </div>
             <div class="change-group">
               <span class="change-group-label label-improved" data-lang="zh-CN">改进</span>

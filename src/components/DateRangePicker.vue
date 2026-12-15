@@ -8,7 +8,7 @@
  *
  * Model: { start: string | null, end: string | null }  (YYYY-MM-DD format)
  */
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useCalendar, fmtDate, WEEK_DAYS } from '../composables/useCalendar'
 import { useI18n } from 'vue-i18n'
 

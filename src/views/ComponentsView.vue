@@ -79,7 +79,7 @@ async function toggleComponent(comp: ComponentInfo) {
   } catch (e) {
     progressStatus.value = 'error'
     progressStatusText.value = t('components.progress.failed', { name: compName })
-    progressLogs.value.push(`Error: ${e?.message || String(e)}`)
+    progressLogs.value.push(`Error: ${(e as { message?: string })?.message || String(e)}`)
     bgTask.finishTask('failed')
   }
 }

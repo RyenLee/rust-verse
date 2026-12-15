@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { listen } from '@tauri-apps/api/event'
-import { onMounted, ref, computed, onUnmounted } from 'vue'
+import { onMounted, ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseButton from '../components/BaseButton.vue'
 import EmptyState from '../components/EmptyState.vue'
@@ -75,7 +75,7 @@ async function updateAll() {
     await checkUpdates()
   } catch (e) {
     updateStatus.value = 'error'
-    updateLogs.value.push(`Error: ${e?.message || String(e)}`)
+    updateLogs.value.push(`Error: ${(e as { message?: string })?.message || String(e)}`)
     bgTask.finishTask('failed')
   } finally {
     updating.value = false
@@ -100,7 +100,7 @@ async function updateRustup() {
     await checkUpdates()
   } catch (e) {
     updateStatus.value = 'error'
-    updateLogs.value.push(`Error: ${e?.message || String(e)}`)
+    updateLogs.value.push(`Error: ${(e as { message?: string })?.message || String(e)}`)
     bgTask.finishTask('failed')
   } finally {
     updatingRustup.value = false

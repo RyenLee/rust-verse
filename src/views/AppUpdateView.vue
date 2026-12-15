@@ -8,6 +8,7 @@ import PageLayout from '../components/PageLayout.vue'
 import ProgressDialog from '../components/ProgressDialog.vue'
 import { useAppUpdater } from '../composables/useAppUpdater'
 import { useBackgroundTask } from '../composables/useBackgroundTask'
+import { extractErrorMessage } from '../composables/useError'
 
 const { t } = useI18n()
 const store = useStore()
@@ -129,8 +130,8 @@ async function runDiag() {
   diagResult.value = null
   try {
     diagResult.value = await invoke<DiagResult>('diag_network')
-  } catch (e: any) {
-    diagError.value = e?.message || String(e)
+  } catch (e: unknown) {
+    diagError.value = extractErrorMessage(e)
   } finally {
     diagRunning.value = false
   }
@@ -219,9 +220,15 @@ watch(downloadPhase, async phase => {
       <div v-if="appUpdate?.body" class="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-5">
         <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">{{ t('common.label.releaseNotes') }}</h3>
         <div
-          class="text-sm text-gray-600 dark:text-gray-400 leading-relaxed max-h-80 overflow-y-auto prose prose-sm dark:prose-invert"
+          class="text-sm text-gray-600 dark:text-gray-400 leading-relaxed max-h-80 overflow-y-auto prose prose-sm dark:prose-invert whitespace-pre-wrap"
         >
-          <div v-html="appUpdate.body"></div>
+          <!-- Plain-text interpolation (not v-html): release notes come from the
+               network. The updater response is minisign-verified and the body is
+               extracted from CHANGES.md at build time (generate-latest-json.cjs),
+               so content is repo-controlled; text keeps a defense-in-depth
+               boundary if the key ever leaks. Body is markdown, rendered
+               literally — same display as the original v-html for non-HTML notes. -->
+          {{ appUpdate.body }}
         </div>
       </div>
 

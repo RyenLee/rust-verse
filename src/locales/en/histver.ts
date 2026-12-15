@@ -10,6 +10,7 @@ export default {
     select: 'Select',
     loadMore: 'Load More',
     loadingMore: 'Loading...',
+    retry: 'Retry',
   },
   filter: {
     dateFrom: 'Start date',
@@ -29,6 +30,8 @@ export default {
   },
   error: {
     syncHint: 'Check your internet connection and try again, or switch to another channel.',
+    timeoutHint:
+      'Release data has not been synced yet — downloading manifests.txt may have timed out. Check your network or proxy settings and retry.',
   },
   progress: {
     title: 'Installing Historical Version',

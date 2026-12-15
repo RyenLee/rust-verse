@@ -1,4 +1,4 @@
-use crate::domain::base::time::chrono_now_ms;
+use crate::application::services::settings as settings_svc;
 use crate::domain::settings::UserSettings;
 use crate::infrastructure::config::{AppConfig, build_app_config_from_db};
 use crate::infrastructure::proxy;
@@ -13,7 +13,7 @@ pub fn get_config(state: tauri::State<'_, AppState>) -> AppConfig {
 /// Get user settings from the store.
 #[tauri::command]
 pub fn get_settings(state: tauri::State<'_, AppState>) -> Result<UserSettings, String> {
-    let json = (&*state.store).get_settings().ok_or("Settings not found")?;
+    let json = (*state.store).get_settings().ok_or("Settings not found")?;
     serde_json::from_str(&json).map_err(|e| format!("Failed to parse settings: {e}"))
 }
 
@@ -24,20 +24,7 @@ pub fn save_settings(
     state: tauri::State<'_, AppState>,
     settings: UserSettings,
 ) -> Result<(), String> {
-    settings.validate()?;
-    let json = serde_json::to_string(&settings)
-        .map_err(|e| format!("Failed to serialize settings: {e}"))?;
-    (&*state.store)
-        .set_settings(&json)
-        .map_err(|e| format!("Failed to save settings: {e}"))?;
-
-    // Trigger auto-cleanup for notifications if the setting is active
-    let minutes = settings.notifications.auto_cleanup_minutes;
-    if minutes > 0 {
-        let cutoff_ms = chrono_now_ms() - (minutes as i64) * 60 * 1000;
-        // Fire-and-forget — don't block on cleanup
-        let _ = (&*state.store).notification_delete_read_before(cutoff_ms);
-    }
+    settings_svc::save_settings(&*state.store, &settings)?;
 
     // Invalidate the proxy cache so next subprocess execution picks up
     // the updated proxy settings.

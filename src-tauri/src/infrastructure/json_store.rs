@@ -1,4 +1,3 @@
-
 //! JSON 文件后端 —— 作为 redb 的轻量级替代方案。
 //!
 //! 所有数据存储在单个 JSON 文件中，启动时全量加载到内存，
@@ -18,7 +17,7 @@ use crate::domain::repository::{
     ConfigRepository, DataStore, EnvVarRepository, NotificationRepository, PluginRepository,
     RepositoryError, SettingsRepository,
 };
-use crate::infrastructure::config::EnvVarEntryConfig;
+use crate::domain::toolchain::entity::EnvVarEntryConfig;
 
 // ── 序列化结构 ───────────────────────────────────────────────────────────
 
@@ -103,11 +102,9 @@ impl JsonDataStore {
         let json = serde_json::to_string_pretty(&inner.data)
             .map_err(|e| RepositoryError::Serialization(e.to_string()))?;
         if let Some(parent) = inner.path.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|e| RepositoryError::Database(e.to_string()))?;
+            fs::create_dir_all(parent).map_err(|e| RepositoryError::Database(e.to_string()))?;
         }
-        fs::write(&inner.path, json)
-            .map_err(|e| RepositoryError::Database(e.to_string()))?;
+        fs::write(&inner.path, json).map_err(|e| RepositoryError::Database(e.to_string()))?;
         Ok(())
     }
 }
@@ -116,17 +113,23 @@ impl JsonDataStore {
 
 impl ConfigRepository for JsonDataStore {
     fn get_config(&self, key: &str) -> Option<String> {
-        self.inner.lock().unwrap().data.config.get(key).cloned()
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .data
+            .config
+            .get(key)
+            .cloned()
     }
 
     fn set_config(&self, key: &str, value: &str) -> Result<(), RepositoryError> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.data.config.insert(key.to_string(), value.to_string());
         Self::flush(&inner)
     }
 
     fn get_config_batch(&self, keys: &[&str]) -> HashMap<String, String> {
-        let inner = self.inner.lock().unwrap();
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         keys.iter()
             .filter_map(|&k| {
                 inner
@@ -138,13 +141,29 @@ impl ConfigRepository for JsonDataStore {
             })
             .collect()
     }
+
+    fn set_config_batch(&self, entries: &[(&str, &str)]) -> Result<(), RepositoryError> {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        for (key, value) in entries {
+            inner
+                .data
+                .config
+                .insert((*key).to_string(), (*value).to_string());
+        }
+        Self::flush(&inner)
+    }
 }
 
 // ── EnvVarRepository ─────────────────────────────────────────────────────
 
 impl EnvVarRepository for JsonDataStore {
     fn get_env_var_metas(&self) -> HashMap<String, HashMap<String, EnvVarEntryConfig>> {
-        self.inner.lock().unwrap().data.env_vars.clone()
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .data
+            .env_vars
+            .clone()
     }
 
     fn set_env_var_meta(
@@ -153,7 +172,7 @@ impl EnvVarRepository for JsonDataStore {
         name: &str,
         entry: &EnvVarEntryConfig,
     ) -> Result<(), RepositoryError> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner
             .data
             .env_vars
@@ -164,7 +183,7 @@ impl EnvVarRepository for JsonDataStore {
     }
 
     fn delete_env_var_meta(&self, category: &str, name: &str) -> Result<bool, RepositoryError> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let removed = inner
             .data
             .env_vars
@@ -180,11 +199,16 @@ impl EnvVarRepository for JsonDataStore {
 
 impl PluginRepository for JsonDataStore {
     fn get_plugin_names(&self) -> Vec<String> {
-        self.inner.lock().unwrap().data.plugins.clone()
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .data
+            .plugins
+            .clone()
     }
 
     fn set_plugin_names(&self, names: &[String]) -> Result<(), RepositoryError> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.data.plugins = names.to_vec();
         Self::flush(&inner)
     }
@@ -198,7 +222,7 @@ impl NotificationRepository for JsonDataStore {
     }
 
     fn notification_insert(&self, json: &str) -> Result<u64, RepositoryError> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let id = inner.data.next_notif_id;
         inner.data.next_notif_id += 1;
         inner.data.notifications.push(StoredNotification {
@@ -222,7 +246,7 @@ impl NotificationRepository for JsonDataStore {
     }
 
     fn notification_list(&self) -> Result<Vec<(u64, String)>, RepositoryError> {
-        let inner = self.inner.lock().unwrap();
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         Ok(inner
             .data
             .notifications
@@ -232,7 +256,7 @@ impl NotificationRepository for JsonDataStore {
     }
 
     fn notification_mark_read(&self, id: u64) -> Result<(), RepositoryError> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(n) = inner.data.notifications.iter_mut().find(|n| n.id == id) {
             n.read = true;
         }
@@ -240,7 +264,7 @@ impl NotificationRepository for JsonDataStore {
     }
 
     fn notification_mark_unread(&self, id: u64) -> Result<(), RepositoryError> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(n) = inner.data.notifications.iter_mut().find(|n| n.id == id) {
             n.read = false;
         }
@@ -248,25 +272,20 @@ impl NotificationRepository for JsonDataStore {
     }
 
     fn notification_delete(&self, id: u64) -> Result<(), RepositoryError> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.data.notifications.retain(|n| n.id != id);
         Self::flush(&inner)
     }
 
     fn notification_delete_all(&self) -> Result<(), RepositoryError> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.data.notifications.clear();
         Self::flush(&inner)
     }
 
     fn notification_unread_count(&self) -> Result<u64, RepositoryError> {
-        let inner = self.inner.lock().unwrap();
-        Ok(inner
-            .data
-            .notifications
-            .iter()
-            .filter(|n| !n.read)
-            .count() as u64)
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(inner.data.notifications.iter().filter(|n| !n.read).count() as u64)
     }
 }
 
@@ -274,11 +293,16 @@ impl NotificationRepository for JsonDataStore {
 
 impl SettingsRepository for JsonDataStore {
     fn get_settings(&self) -> Option<String> {
-        self.inner.lock().unwrap().data.settings.clone()
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .data
+            .settings
+            .clone()
     }
 
     fn set_settings(&self, json: &str) -> Result<(), RepositoryError> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.data.settings = Some(json.to_string());
         Self::flush(&inner)
     }

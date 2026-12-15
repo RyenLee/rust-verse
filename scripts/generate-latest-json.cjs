@@ -25,48 +25,7 @@ const path = require('path')
 
 const REPO = process.env.GITHUB_REPOSITORY || 'RyenLee/rust-verse'
 
-function readVersion() {
-  // Try config.toml first (canonical source)
-  const configPath = path.join(process.cwd(), 'src-tauri', 'config.toml')
-  try {
-    const content = fs.readFileSync(configPath, 'utf8')
-    const match = content.match(/^version\s*=\s*"([^"]+)"/m)
-    if (match) return match[1]
-  } catch { /* fall through */ }
-
-  // Fallback to package.json
-  const pkgPath = path.join(process.cwd(), 'package.json')
-  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'))
-  return pkg.version
-}
-
-function readReleaseNotes(version) {
-  const changesPath = path.join(process.cwd(), 'CHANGES.md')
-  try {
-    const content = fs.readFileSync(changesPath, 'utf8')
-    const lines = content.split('\n')
-    const result = []
-    let inVersion = false
-
-    for (const line of lines) {
-      if (line.match(/^## \[.*\]/)) {
-        if (inVersion) break
-        if (line.includes(`[${version}]`)) {
-          inVersion = true
-          continue
-        }
-      }
-      if (inVersion) {
-        result.push(line)
-      }
-    }
-
-    const notes = result.join('\n').trim()
-    return notes || `Release v${version}`
-  } catch {
-    return `Release v${version}`
-  }
-}
+const { readVersion, readReleaseNotes } = require('./lib/release-info.cjs')
 
 function findSigFile(bundleDir, version, installerExt, arch) {
   // Tauri generates signature files with pattern: <AppName>_<version>_<arch>[_<lang>].<ext>.sig

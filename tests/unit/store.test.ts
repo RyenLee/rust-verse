@@ -2,12 +2,13 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useStore } from '@/store'
 
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: vi.fn(),
+}))
+
 describe('Pinia Store', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
-    vi.mock('@tauri-apps/api/core', () => ({
-      invoke: vi.fn(),
-    }))
   })
 
   it('initial state', () => {

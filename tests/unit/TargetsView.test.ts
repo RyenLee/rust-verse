@@ -35,6 +35,7 @@ describe('TargetsView', () => {
         { name: 'x86_64-unknown-linux-gnu', installed: true },
         { name: 'wasm32-unknown-unknown', installed: false },
       ])
+      return Promise.resolve([])
     })
     const router = createTestRouter()
     const wrapper = mount(TargetsView, {

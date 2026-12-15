@@ -1,23 +1,19 @@
 //! Toolchain update commands — thin forwarding layer.
-
-use std::error::Error;
+//!
+//! All business logic lives in `application::services::update`.
 
 use tauri::{AppHandle, State};
 
+use crate::application::services::update as update_svc;
 use crate::domain::config_keys::keys;
-use crate::domain::constants::{log_module, page_route};
 use crate::domain::error::AppResult;
-use crate::domain::notification::{Category, NotificationKey, Priority};
-use crate::domain::parsing;
-use crate::infrastructure::exec;
 use crate::infrastructure::logger;
-use crate::infrastructure::notifier;
 use crate::state::AppState;
 
 // Re-export for backward compatibility
-pub use crate::domain::entity::{NetworkDiagResult, UpdateInfo};
+pub use crate::domain::toolchain::entity::{NetworkDiagResult, UpdateInfo};
 #[allow(unused_imports)]
-pub use crate::domain::parsing::{is_valid_toolchain_name, parse_check_update};
+pub use crate::domain::toolchain::parsing::{is_valid_toolchain_name, parse_check_update};
 
 fn read_retry_config(store: &dyn crate::domain::repository::DataStore) -> (u32, u64) {
     let batch = store.get_config_batch(&[keys::RETRY_UPDATE_MAX, keys::RETRY_UPDATE_DELAY]);
@@ -45,53 +41,17 @@ pub async fn check_update(
     state: State<'_, AppState>,
 ) -> AppResult<Vec<UpdateInfo>> {
     logger::logger().log_request("check_update", &format!("rustup_path={:?}", rustup_path));
-    crate::infrastructure::system::env::validate_rust_binary(&rustup_path)
-        .map_err(|e| crate::domain::error::AppError::Command(e))?;
-
-    let cache_key = format!("update_check:{}", rustup_path);
-    if let Some(cached_json) = state.query_cache.get(&cache_key) {
-        if let Ok(updates) = serde_json::from_str::<Vec<UpdateInfo>>(&cached_json) {
-            return Ok(updates);
-        }
-    }
-
-    let timeout = state.config_cache.get_timeout_rustup_check(&*state.store);
-    let output = exec::run_command_with_timeout_allow_codes(&rustup_path, &["check"], timeout, &[100]).await?;
-    logger::logger().debug(
-        log_module::UPDATE,
-        &format!("[check_update] raw rustup check output:\n{output}"),
-    );
-
-    let db_parsing = state.config_cache.get_parsing(&*state.store);
-    let updates = parsing::parse_check_update(
-        &output,
-        &db_parsing.status_separator,
-        &db_parsing.up_to_date,
-        &db_parsing.update_available,
-        &db_parsing.version_separator,
-    );
-
-    if let Ok(json) = serde_json::to_string(&updates) {
-        state.query_cache.set(cache_key, json);
-    }
-
-    // ── Notification: updates available ──
-    let pending: Vec<_> = updates.iter().filter(|u| !u.up_to_date).collect();
-    if !pending.is_empty() {
-        let names: Vec<&str> = pending.iter().map(|u| u.toolchain.as_str()).collect();
-        let count_str = pending.len().to_string();
-        let names_str = names.join(", ");
-        notifier::notify(
-            &app,
-            Category::Update,
-            Priority::High,
-            NotificationKey::ToolchainUpdatesAvailable,
-            &[("count", &count_str), ("names", &names_str)],
-            Some(page_route::TOOLCHAINS),
-        );
-    }
-
-    Ok(updates)
+    let timeout_secs = state.config_cache.get_timeout_rustup_check(&*state.store);
+    let parsing = state.config_cache.get_parsing(&*state.store);
+    update_svc::check_update(
+        &app,
+        &app,
+        &*state.query_cache,
+        &parsing,
+        timeout_secs,
+        &rustup_path,
+    )
+    .await
 }
 
 /// Update all toolchains with streaming output and retry support.
@@ -101,81 +61,21 @@ pub async fn update_all(
     state: State<'_, AppState>,
     rustup_path: String,
 ) -> AppResult<()> {
-    crate::infrastructure::system::env::validate_rust_binary(&rustup_path)
-        .map_err(|e| crate::domain::error::AppError::Command(e))?;
-    let (locale_key, log_event, finished_event, max_retries, retry_delay_ms) = {
-        let events = state.config_cache.get_events(&*state.store);
-        let locale_key = state.config_cache.get_locale(&*state.store);
-        let (max_retries, retry_delay_ms) = read_retry_config(&*state.store);
-        (
-            locale_key,
-            events.update_log,
-            events.update_finished,
-            max_retries,
-            retry_delay_ms,
-        )
-    };
-
-    // ── Set running flag & reset cancel flag ──
-    {
-        let mut running = state.task_state.running.lock().unwrap();
-        if *running {
-            return Err(crate::domain::error::AppError::Command(
-                "Another installation or update task is already in progress.".to_string(),
-            ));
-        }
-        *running = true;
-    }
-    state
-        .task_state
-        .cancel_flag
-        .store(false, std::sync::atomic::Ordering::SeqCst);
-    let cancel_flag = state.task_state.cancel_flag.clone();
-    let cancel_notify = state.task_state.cancel_notify.clone();
-
-    let result = exec::run_command_with_cancel_retry(
-        app.clone(),
-        &rustup_path,
-        &["update"],
+    let events = state.config_cache.get_events(&*state.store);
+    let locale_key = state.config_cache.get_locale(&*state.store);
+    let (max_retries, retry_delay_ms) = read_retry_config(&*state.store);
+    update_svc::update_all(
+        &app,
+        &app,
+        &*state.query_cache,
+        &state.task_state,
+        &events,
         &locale_key,
-        &log_event,
-        &finished_event,
         max_retries,
         retry_delay_ms,
-        600,
-        cancel_flag,
-        cancel_notify,
+        &rustup_path,
     )
-    .await;
-
-    // ── Clear running flag ──
-    *state.task_state.running.lock().unwrap() = false;
-    state.query_cache.invalidate_all();
-
-    match result {
-        Ok(()) => {
-            notifier::notify(
-                &app,
-                Category::Update,
-                Priority::High,
-                NotificationKey::ToolchainsUpdated,
-                &[],
-                Some(page_route::TOOLCHAINS),
-            );
-            Ok(())
-        }
-        Err(e) => {
-            notifier::notify(
-                &app,
-                Category::Operation,
-                Priority::High,
-                NotificationKey::ToolchainUpdateFailed,
-                &[("error", &format!("{e}"))],
-                Some(page_route::TOOLCHAINS),
-            );
-            Err(e)
-        }
-    }
+    .await
 }
 
 /// Update rustup itself with streaming output and retry support.
@@ -185,192 +85,27 @@ pub async fn update_rustup(
     state: State<'_, AppState>,
     rustup_path: String,
 ) -> AppResult<()> {
-    crate::infrastructure::system::env::validate_rust_binary(&rustup_path)
-        .map_err(|e| crate::domain::error::AppError::Command(e))?;
-    let (locale_key, log_event, finished_event, max_retries, retry_delay_ms) = {
-        let events = state.config_cache.get_events(&*state.store);
-        let locale_key = state.config_cache.get_locale(&*state.store);
-        let (max_retries, retry_delay_ms) = read_retry_config(&*state.store);
-        (
-            locale_key,
-            events.update_log,
-            events.update_finished,
-            max_retries,
-            retry_delay_ms,
-        )
-    };
-
-    // ── Set running flag & reset cancel flag ──
-    {
-        let mut running = state.task_state.running.lock().unwrap();
-        if *running {
-            return Err(crate::domain::error::AppError::Command(
-                "Another installation or update task is already in progress.".to_string(),
-            ));
-        }
-        *running = true;
-    }
-    state
-        .task_state
-        .cancel_flag
-        .store(false, std::sync::atomic::Ordering::SeqCst);
-    let cancel_flag = state.task_state.cancel_flag.clone();
-    let cancel_notify = state.task_state.cancel_notify.clone();
-
-    let result = exec::run_command_with_cancel_retry(
-        app.clone(),
-        &rustup_path,
-        &["self", "update"],
+    let events = state.config_cache.get_events(&*state.store);
+    let locale_key = state.config_cache.get_locale(&*state.store);
+    let (max_retries, retry_delay_ms) = read_retry_config(&*state.store);
+    update_svc::update_rustup(
+        &app,
+        &app,
+        &*state.query_cache,
+        &state.task_state,
+        &events,
         &locale_key,
-        &log_event,
-        &finished_event,
         max_retries,
         retry_delay_ms,
-        300,
-        cancel_flag,
-        cancel_notify,
+        &rustup_path,
     )
-    .await;
-
-    // ── Clear running flag ──
-    *state.task_state.running.lock().unwrap() = false;
-    state.query_cache.invalidate_all();
-
-    match result {
-        Ok(()) => {
-            notifier::notify(
-                &app,
-                Category::Update,
-                Priority::High,
-                NotificationKey::RustupUpdated,
-                &[],
-                Some(page_route::TOOLCHAINS),
-            );
-            Ok(())
-        }
-        Err(e) => {
-            notifier::notify(
-                &app,
-                Category::Operation,
-                Priority::High,
-                NotificationKey::RustupUpdateFailed,
-                &[("error", &format!("{e}"))],
-                Some(page_route::TOOLCHAINS),
-            );
-            Err(e)
-        }
-    }
+    .await
 }
 
 /// Test network connectivity to the update server for diagnostics.
 #[tauri::command]
 pub async fn diag_network(app: AppHandle) -> AppResult<NetworkDiagResult> {
-    let start = std::time::Instant::now();
-    let diag_timeout = std::time::Duration::from_secs(10);
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .danger_accept_invalid_certs(true)
-        .danger_accept_invalid_hostnames(true)
-        .timeout(diag_timeout)
-        .build()
-        .map_err(|e| crate::domain::error::AppError::Command(e.to_string()))?;
-
-    // 1. DNS test — GitHub
-    let dns = match tokio::net::lookup_host("github.com:443").await {
-        Ok(addrs) => {
-            let list: Vec<String> = addrs.map(|a| a.to_string()).collect();
-            format!(
-                "OK: {} addresses resolved ({})",
-                list.len(),
-                list.join(", ")
-            )
-        }
-        Err(e) => format!("FAIL: {e}"),
-    };
-
-    // 2. TCP test — GitHub (with explicit timeout)
-    let tcp = match tokio::time::timeout(diag_timeout, tokio::net::TcpStream::connect("github.com:443")).await {
-        Ok(Ok(_)) => "OK: TCP connection succeeded".to_string(),
-        Ok(Err(e)) => format!("FAIL: {e}"),
-        Err(_) => "FAIL: connection timed out (10s)".to_string(),
-    };
-
-    // 3. HTTP test — GitHub update server
-    let url = "https://github.com/RyenLee/rust-verse/releases/latest/download/latest.json";
-    let (http, http_status, http_body) = match client.get(url).send().await {
-        Ok(resp) => {
-            let status = resp.status().as_u16();
-            let body = resp
-                .text()
-                .await
-                .unwrap_or_else(|e| format!("(failed to read body: {e})"));
-            let snippet: String = body.chars().take(500).collect();
-            (format!("OK: HTTP {}", status), Some(status), Some(snippet))
-        }
-        Err(e) => {
-            let msg = format!("FAIL: {e}");
-            let detail = if let Some(src) = e.source() {
-                format!(" | source: {src}")
-            } else {
-                String::new()
-            };
-            (format!("{msg}{detail}"), None, None)
-        }
-    };
-
-    let elapsed_ms = start.elapsed().as_millis() as u64;
-    let github_reachable = http_status.is_some();
-
-    // 4. Generate conclusion with actionable advice
-    let dns_ok = dns.starts_with("OK");
-    let tcp_ok = tcp.starts_with("OK");
-    let http_ok = http.starts_with("OK");
-
-    let conclusion = if http_ok {
-        "All tests passed — the update server is reachable.".to_string()
-    } else if dns_ok && !tcp_ok {
-        format!(
-            "DNS resolved successfully but TCP connection to GitHub was blocked. \
-This typically means your network restricts access to GitHub (common in mainland China). \
-Suggestions: (1) Use a proxy/VPN to access GitHub; \
-(2) Configure proxy in Settings → Proxy; \
-(3) If you have a local mirror or corporate network, ensure GitHub IPs are whitelisted."
-        )
-    } else if !dns_ok {
-        format!(
-            "DNS resolution failed — your network cannot resolve github.com. \
-Please check your DNS settings or try using a public DNS server (e.g., 114.114.114.114 or 8.8.8.8)."
-        )
-    } else if dns_ok && tcp_ok && !http_ok {
-        format!(
-            "TCP connected but HTTPS request failed. This may indicate a TLS/SSL issue or \
-an HTTP-level proxy blocking the connection. Check your system proxy settings and firewall rules."
-        )
-    } else {
-        "Network diagnostic completed. See individual test results above for details.".to_string()
-    };
-
-    if !github_reachable {
-        notifier::notify(
-            &app,
-            Category::Operation,
-            Priority::High,
-            NotificationKey::NetworkDiagFailed,
-            &[],
-            Some(page_route::ABOUT),
-        );
-    }
-
-    Ok(NetworkDiagResult {
-        success: github_reachable,
-        dns,
-        tcp,
-        http,
-        http_status,
-        http_body,
-        elapsed_ms,
-        conclusion,
-    })
+    update_svc::diag_network(&app, &app).await
 }
 
 #[cfg(test)]

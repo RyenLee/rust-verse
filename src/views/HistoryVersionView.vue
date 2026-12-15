@@ -36,6 +36,11 @@ const dateRange = ref<{ start: string | null; end: string | null }>({ start: nul
 // Whether user came from toolchains page (enables "select & go back" mode)
 const selectMode = computed(() => route.query.from === 'toolchains')
 
+// 启动时的后台同步失败不会抛出到前端，数据为空即视为“尚未同步成功”
+const showSyncHint = computed(
+  () => !loading.value && !syncError.value && releases.value.length === 0
+)
+
 // Initialize selected channel from route query
 watch(
   () => route.query.channel,
@@ -63,16 +68,19 @@ const channelOptions = computed(() => [
 ])
 
 const filteredReleases = computed(() => {
-  let result = releases.value
+  // releases 为跨页面共享状态，始终按当前频道收窄，避免混入其它频道的数据
+  let result = releases.value.filter(r => r.channel === selectedChannel.value)
   const query = searchQuery.value.toLowerCase().trim()
   if (query) {
     result = result.filter(r => r.version.toLowerCase().includes(query) || r.date.includes(query))
   }
-  if (dateRange.value.start) {
-    result = result.filter(r => r.date >= dateRange.value.start!)
+  const start = dateRange.value.start
+  if (start) {
+    result = result.filter(r => r.date >= start)
   }
-  if (dateRange.value.end) {
-    result = result.filter(r => r.date <= dateRange.value.end!)
+  const end = dateRange.value.end
+  if (end) {
+    result = result.filter(r => r.date <= end)
   }
   return result
 })
@@ -123,7 +131,7 @@ function isInstalled(release: { version: string; date: string; channel: string }
 async function syncReleases() {
   syncingChannel.value = selectedChannel.value
   try {
-    await syncFromManifests()
+    await syncFromManifests(selectedChannel.value)
   } catch {
     // error is captured in syncError ref
   } finally {
@@ -162,7 +170,7 @@ async function installRelease(release: { version: string; date: string; channel:
     notifyToolchainChange()
   } catch (e) {
     installStatus.value = 'error'
-    installLogs.value.push(`Error: ${e?.message || String(e)}`)
+    installLogs.value.push(`Error: ${(e as { message?: string })?.message || String(e)}`)
     bgTask.finishTask('failed')
   } finally {
     installing.value = false
@@ -294,6 +302,27 @@ watch(searchQuery, () => {
       <SearchInput v-model="searchQuery" :placeholder="t('histver.action.searchPlaceholder')" class="flex-1 min-w-0" />
     </template>
 
+    <!-- Sync hint for background sync failures / empty data -->
+    <div
+      v-if="showSyncHint"
+      class="mb-4 p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg"
+    >
+      <div class="flex items-start gap-2">
+        <iconify-icon
+          icon="mdi:wifi-off"
+          width="18"
+          class="mt-0.5 text-amber-500 dark:text-amber-400 shrink-0"
+        ></iconify-icon>
+        <p class="min-w-0 text-sm text-amber-700 dark:text-amber-300">
+          {{ t('histver.error.timeoutHint') }}
+        </p>
+        <BaseButton class="ml-auto shrink-0" variant="ghost" :loading="syncing" @click="syncReleases">
+          <iconify-icon icon="mdi:refresh" width="16" class="mr-1"></iconify-icon>
+          {{ t('histver.action.retry') }}
+        </BaseButton>
+      </div>
+    </div>
+
     <!-- Sync error -->
     <div
       v-if="syncError"
@@ -372,7 +401,7 @@ watch(searchQuery, () => {
       </div>
 
       <EmptyState v-if="filteredReleases.length === 0 && releases.length > 0" :message="t('common.status.noMatch')" />
-      <EmptyState v-if="releases.length === 0" :message="t('histver.status.noData')" />
+      <EmptyState v-if="releases.length === 0 && !showSyncHint" :message="t('histver.status.noData')" />
 
       <!-- Load more -->
       <div v-if="hasMore && releases.length > 0" class="flex justify-center pb-4">

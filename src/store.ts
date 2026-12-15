@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { acceptHMRUpdate, defineStore } from 'pinia'
 import { invoke } from '@tauri-apps/api/core'
 

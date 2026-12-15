@@ -1,6 +1,9 @@
-use crate::domain::constants::{error_pattern, event_name, log_module, rustup_mirror_var, system_binary, system_env};
-use crate::domain::entity::TerminalReinitResult;
+use crate::application::services::system as system_svc;
 use crate::domain::error::{AppError, AppResult};
+use crate::domain::toolchain::constants::{
+    event_name, log_module, rustup_mirror_var, system_binary, system_env,
+};
+use crate::domain::toolchain::entity::TerminalReinitResult;
 use crate::infrastructure::system::env::binary_exists;
 use crate::infrastructure::{installer, logger};
 use crate::state::AppState;
@@ -44,13 +47,13 @@ pub fn refresh_process_path_inner() -> AppResult<String> {
             let from_system = read_system_env_var(var_name);
             let from_user = read_user_env_var(var_name);
             let registry_val = from_user.or(from_system);
-            if current != registry_val {
-                if let Some(val) = &registry_val {
-                    unsafe {
-                        std::env::set_var(var_name, val);
-                    }
-                    added.push(format!("{var_name}={val}"));
+            if current != registry_val
+                && let Some(val) = &registry_val
+            {
+                unsafe {
+                    std::env::set_var(var_name, val);
                 }
+                added.push(format!("{var_name}={val}"));
             }
         }
     }
@@ -83,48 +86,12 @@ async fn is_binary_functional(name: &str) -> bool {
         .unwrap_or(false)
 }
 
-#[cfg(target_os = "windows")]
-async fn try_elevated_uninstall(rustup: &str) -> Result<(), String> {
-    let temp_dir = std::env::temp_dir().join("rustverse-elevated-uninstall");
-    std::fs::create_dir_all(&temp_dir).map_err(|e| format!("failed to create temp dir: {e}"))?;
-
-    let script_path = temp_dir.join("uninstall.ps1");
-    let script_content = format!(
-        "$rustupPath = '{escaped}'\nStart-Process -FilePath $rustupPath -ArgumentList 'self','uninstall','-y' -Verb RunAs -Wait",
-        escaped = rustup.replace("'", "''")
-    );
-    std::fs::write(&script_path, &script_content)
-        .map_err(|e| format!("failed to write script: {e}"))?;
-
-    let output = tokio::process::Command::new(system_binary::POWERSHELL)
-        .args([
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            &script_path.to_string_lossy(),
-        ])
-        .creation_flags(0x08000000) // CREATE_NO_WINDOW
-        .output()
-        .await
-        .map_err(|e| format!("failed to launch elevated process: {e}"))?;
-
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_dir(&temp_dir);
-
-    if output.status.success() {
-        Ok(())
-    } else {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        Err(format!("elevated uninstall failed: {stderr}"))
-    }
-}
-
 /// Uninstall rustup via `rustup self uninstall`.
 #[tauri::command]
-pub async fn uninstall_rustup(state: tauri::State<'_, AppState>) -> AppResult<String> {
-    use crate::infrastructure::exec::run_command;
-
+pub async fn uninstall_rustup(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> AppResult<String> {
     let rustup = state
         .store
         .get_config("binaries.rustup")
@@ -135,54 +102,12 @@ pub async fn uninstall_rustup(state: tauri::State<'_, AppState>) -> AppResult<St
         ));
     }
 
-    let result = run_command(&rustup, &["self", "uninstall", "-y"], 120).await;
-    match result {
-        Ok(output) => {
-            *state.rustup_path.lock().unwrap() = None;
-            *state.cargo_path.lock().unwrap() = None;
-            Ok(output)
-        }
-        Err(e) => {
-            let err_msg = format!("{e}");
-            let is_locked = err_msg.contains(error_pattern::OS_ERROR_32)
-                || err_msg.contains(error_pattern::BEING_USED)
-                || err_msg.contains(error_pattern::ANOTHER_PROGRAM);
-            let is_access_denied = err_msg.contains(error_pattern::OS_ERROR_5) || err_msg.contains(error_pattern::ACCESS_DENIED_CN);
-
-            if is_locked || is_access_denied {
-                #[cfg(target_os = "windows")]
-                if is_access_denied {
-                    let elevated = try_elevated_uninstall(&rustup).await;
-                    match elevated {
-                        Ok(()) => {
-                            *state.rustup_path.lock().unwrap() = None;
-                            *state.cargo_path.lock().unwrap() = None;
-                            return Ok("Elevated uninstall completed.".to_string());
-                        }
-                        Err(_) => {
-                            return Err(crate::domain::error::AppError::Command(
-                                "Failed to uninstall rustup. Please close all Rust-related programs (VS Code, terminal, cargo, rust-analyzer, etc.) and try again.".to_string(),
-                            ));
-                        }
-                    }
-                }
-                #[cfg(not(target_os = "windows"))]
-                {
-                    return Err(crate::domain::error::AppError::Command(
-                        "Failed to uninstall rustup. Please close all Rust-related programs (editors, terminals, cargo processes, etc.) and try again.".to_string(),
-                    ));
-                }
-                #[cfg(target_os = "windows")]
-                {
-                    return Err(crate::domain::error::AppError::Command(
-                        "Failed to uninstall rustup. Please close all Rust-related programs (VS Code, terminal, cargo, rust-analyzer, etc.) and try again.".to_string(),
-                    ));
-                }
-            } else {
-                Err(e)
-            }
-        }
+    let result = system_svc::uninstall_rustup(&app, &rustup).await;
+    if result.is_ok() {
+        *state.rustup_path.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *state.cargo_path.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
+    result
 }
 
 #[cfg(target_os = "windows")]
@@ -228,8 +153,14 @@ pub async fn install_rustup(app: tauri::AppHandle) -> AppResult<()> {
     {
         let result = install_rustup_windows(app).await;
         match &result {
-            Ok(()) => log.info(log_module::INSTALL, "Rustup installation completed successfully"),
-            Err(e) => log.error(log_module::INSTALL, &format!("Rustup installation failed: {e}")),
+            Ok(()) => log.info(
+                log_module::INSTALL,
+                "Rustup installation completed successfully",
+            ),
+            Err(e) => log.error(
+                log_module::INSTALL,
+                &format!("Rustup installation failed: {e}"),
+            ),
         }
         result
     }
@@ -238,8 +169,14 @@ pub async fn install_rustup(app: tauri::AppHandle) -> AppResult<()> {
     {
         let result = install_rustup_unix(app).await;
         match &result {
-            Ok(()) => log.info(log_module::INSTALL, "Rustup installation completed successfully"),
-            Err(e) => log.error(log_module::INSTALL, &format!("Rustup installation failed: {e}")),
+            Ok(()) => log.info(
+                log_module::INSTALL,
+                "Rustup installation completed successfully",
+            ),
+            Err(e) => log.error(
+                log_module::INSTALL,
+                &format!("Rustup installation failed: {e}"),
+            ),
         }
         result
     }
@@ -271,7 +208,11 @@ pub fn cancel_background_task(state: tauri::State<'_, AppState>) -> AppResult<()
 /// Check whether a long-running background task is currently executing.
 #[tauri::command]
 pub fn is_background_task_running(state: tauri::State<'_, AppState>) -> AppResult<bool> {
-    let running = *state.task_state.running.lock().unwrap();
+    let running = *state
+        .task_state
+        .running
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     Ok(running)
 }
 
@@ -296,6 +237,7 @@ pub fn invalidate_config_cache(state: tauri::State<'_, AppState>) -> AppResult<(
 /// 4. Refresh PATH and Rust-related environment variables from the system
 #[tauri::command]
 pub fn reinit_terminal(
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     cancel_running_tasks: Option<bool>,
 ) -> AppResult<TerminalReinitResult> {
@@ -306,14 +248,21 @@ pub fn reinit_terminal(
 
     // 1. Cancel running background task only when needed (e.g. proxy/mirror changes)
     let tasks_killed = if should_cancel {
-        let running = *state.task_state.running.lock().unwrap();
+        let running = *state
+            .task_state
+            .running
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if running {
             state
                 .task_state
                 .cancel_flag
                 .store(true, std::sync::atomic::Ordering::SeqCst);
             state.task_state.cancel_notify.notify_one();
-            log.info(log_module::TERMINAL, "Cancelled running background task for reinitialization");
+            log.info(
+                log_module::TERMINAL,
+                "Cancelled running background task for reinitialization",
+            );
             true
         } else {
             false
@@ -326,20 +275,26 @@ pub fn reinit_terminal(
     crate::infrastructure::proxy::invalidate_cache();
 
     // 3. Invalidate query cache so rustup list commands re-fetch with new settings
-    state.query_cache.invalidate_all();
+    system_svc::invalidate_query_cache(&*state.query_cache);
 
     // 4. Invalidate mirror env cache so next subprocess gets fresh registry values
-    crate::infrastructure::exec::invalidate_mirror_env_cache();
+    system_svc::invalidate_mirror_env_cache(&app);
 
     // 5. Re-read proxy config and apply to current process
     let proxy_config = crate::infrastructure::proxy::get_proxy_config();
     crate::infrastructure::proxy::apply_to_current_process(&proxy_config);
     let proxy_applied = format!("{:?}", proxy_config);
-    log.info(log_module::TERMINAL, &format!("Proxy re-applied: {:?}", proxy_config));
+    log.info(
+        log_module::TERMINAL,
+        &format!("Proxy re-applied: {:?}", proxy_config),
+    );
 
     // 4. Refresh PATH and Rust env vars from system (Windows Registry)
     let env_refreshed = refresh_process_path_inner().unwrap_or_else(|e| format!("Error: {e}"));
-    log.info(log_module::TERMINAL, &format!("Env refreshed: {}", env_refreshed));
+    log.info(
+        log_module::TERMINAL,
+        &format!("Env refreshed: {}", env_refreshed),
+    );
 
     // 5. Broadcast WM_SETTINGCHANGE so Windows-aware processes pick up env changes
     #[cfg(target_os = "windows")]
@@ -432,10 +387,7 @@ pub async fn restart_application(app: tauri::AppHandle) -> AppResult<()> {
 
     #[cfg(not(target_os = "windows"))]
     {
-        let script = format!(
-            "#!/bin/sh\nsleep 1\nexec '{}'\n",
-            exe_path.display()
-        );
+        let script = format!("#!/bin/sh\nsleep 1\nexec '{}'\n", exe_path.display());
         let script_path = std::env::temp_dir().join("rustverse_restart.sh");
         std::fs::write(&script_path, script)
             .map_err(|e| AppError::Command(format!("failed to write restart script: {e}")))?;

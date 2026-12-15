@@ -23,7 +23,6 @@ const loaded = ref(false)
 const updateError = ref(false)
 
 async function loadData() {
-  const t0 = performance.now()
   loading.value = true
   updateError.value = false
 

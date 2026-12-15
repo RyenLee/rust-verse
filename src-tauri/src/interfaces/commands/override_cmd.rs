@@ -1,34 +1,28 @@
 //! Toolchain override commands — thin forwarding layer.
+//!
+//! All business logic lives in `application::services::overrides`.
 
 use tauri::{AppHandle, State};
 
+use crate::application::services::overrides as overrides_svc;
 use crate::domain::error::AppResult;
-use crate::domain::notification::{Category, NotificationKey, Priority};
-use crate::domain::parsing;
-use crate::infrastructure::exec;
-use crate::infrastructure::notifier;
 use crate::state::AppState;
 
 // Re-export for backward compatibility
-pub use crate::domain::entity::OverrideInfo;
+pub use crate::domain::toolchain::entity::OverrideInfo;
 #[allow(unused_imports)]
-pub use crate::domain::parsing::parse_override_list;
+pub use crate::domain::toolchain::parsing::parse_override_list;
 
 /// Get the override for a specific directory.
 #[tauri::command]
 pub async fn get_override(
+    app: AppHandle,
     rustup_path: String,
     dir_path: String,
     state: State<'_, AppState>,
 ) -> AppResult<Option<OverrideInfo>> {
-    crate::infrastructure::system::env::validate_rust_binary(&rustup_path)
-        .map_err(|e| crate::domain::error::AppError::Command(e))?;
-    let output = exec::run_command(&rustup_path, &["override", "list"], 30).await?;
-    let db_parsing = crate::infrastructure::db::get_parsing_config(&*state.store);
-    let override_info = parsing::parse_override_list(&output, &db_parsing.no_overrides)
-        .into_iter()
-        .find(|o| o.path == dir_path);
-    Ok(override_info)
+    let parsing = state.config_cache.get_parsing(&*state.store);
+    overrides_svc::get_override(&app, &parsing, &rustup_path, &dir_path).await
 }
 
 /// Set a toolchain override for a directory.
@@ -39,27 +33,7 @@ pub async fn set_override(
     dir_path: String,
     toolchain: String,
 ) -> AppResult<()> {
-    crate::infrastructure::system::env::validate_rust_binary(&rustup_path)
-        .map_err(|e| crate::domain::error::AppError::Command(e))?;
-    validate_dir_path(&dir_path)?;
-    exec::run_command_with_cwd(
-        &rustup_path,
-        &["override", "set", &toolchain],
-        &dir_path,
-        60,
-    )
-    .await?;
-
-    notifier::notify(
-        &app,
-        Category::Operation,
-        Priority::Low,
-        NotificationKey::OverrideSet,
-        &[("toolchain", &toolchain), ("path", &dir_path)],
-        Some("/overrides"),
-    );
-
-    Ok(())
+    overrides_svc::set_override(&app, &app, &rustup_path, &dir_path, &toolchain).await
 }
 
 /// Remove a toolchain override for a directory.
@@ -69,53 +43,18 @@ pub async fn remove_override(
     rustup_path: String,
     dir_path: String,
 ) -> AppResult<()> {
-    crate::infrastructure::system::env::validate_rust_binary(&rustup_path)
-        .map_err(|e| crate::domain::error::AppError::Command(e))?;
-    validate_dir_path(&dir_path)?;
-    exec::run_command_with_cwd(&rustup_path, &["override", "unset"], &dir_path, 60).await?;
-
-    notifier::notify(
-        &app,
-        Category::Operation,
-        Priority::Low,
-        NotificationKey::OverrideRemoved,
-        &[("path", &dir_path)],
-        Some("/overrides"),
-    );
-
-    Ok(())
+    overrides_svc::remove_override(&app, &app, &rustup_path, &dir_path).await
 }
 
 /// List all overrides.
 #[tauri::command]
 pub async fn list_overrides(
+    app: AppHandle,
     rustup_path: String,
     state: State<'_, AppState>,
 ) -> AppResult<Vec<OverrideInfo>> {
-    crate::infrastructure::system::env::validate_rust_binary(&rustup_path)
-        .map_err(|e| crate::domain::error::AppError::Command(e))?;
-    let output = exec::run_command(&rustup_path, &["override", "list"], 30).await?;
-    let db_parsing = crate::infrastructure::db::get_parsing_config(&*state.store);
-    Ok(parsing::parse_override_list(
-        &output,
-        &db_parsing.no_overrides,
-    ))
-}
-
-/// Validate that a directory path exists and is actually a directory.
-fn validate_dir_path(dir_path: &str) -> AppResult<()> {
-    let path = std::path::Path::new(dir_path);
-    if !path.exists() {
-        return Err(crate::domain::error::AppError::Command(format!(
-            "directory does not exist: {dir_path}"
-        )));
-    }
-    if !path.is_dir() {
-        return Err(crate::domain::error::AppError::Command(format!(
-            "path is not a directory: {dir_path}"
-        )));
-    }
-    Ok(())
+    let parsing = state.config_cache.get_parsing(&*state.store);
+    overrides_svc::list_overrides(&app, &parsing, &rustup_path).await
 }
 
 #[cfg(test)]

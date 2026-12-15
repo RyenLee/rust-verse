@@ -2,30 +2,13 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use redb::Database;
-use tokio::sync::Notify;
 
-use crate::domain::constants::locale;
+use crate::application::task_state::TaskState;
 use crate::domain::repository::DataStore;
+use crate::domain::toolchain::constants::locale;
 use crate::infrastructure::config_cache::AppConfigCache;
 use crate::infrastructure::db::RedbDataStore;
 use crate::infrastructure::query_cache::QueryCache;
-
-/// Tracks the state of long-running async tasks (e.g. toolchain install/update).
-pub struct TaskState {
-    pub running: Mutex<bool>,
-    pub cancel_flag: Arc<std::sync::atomic::AtomicBool>,
-    pub cancel_notify: Arc<Notify>,
-}
-
-impl TaskState {
-    pub fn new() -> Self {
-        Self {
-            running: Mutex::new(false),
-            cancel_flag: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            cancel_notify: Arc::new(Notify::new()),
-        }
-    }
-}
 
 /// Global application state shared across all Tauri commands.
 ///

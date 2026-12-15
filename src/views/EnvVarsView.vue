@@ -149,7 +149,7 @@ async function loadData() {
   loading.value = true
   try {
     envVars.value = await listEnvVars()
-  } catch (e) {
+  } catch {
     error(t('envVars.message.loadFailed'))
   } finally {
     loading.value = false
@@ -260,7 +260,7 @@ async function saveEditModal() {
     showEditModal.value = false
     notifyEnvVarChange()
     await loadData()
-  } catch (e: any) {
+  } catch (e: unknown) {
     error(t('envVars.message.setFailed', { error: String(e) }))
   }
 }
@@ -285,16 +285,16 @@ async function applyVar(v: EnvVarInfo) {
 async function doApplyVar(v: EnvVarInfo) {
   try {
     // 1. Set in current process
-    await setEnvVar(v.name, v.rec)
+    await setEnvVar(v.name, v.rec!)
     // 2. Persist to system
-    await persistEnvVar(v.name, v.rec)
+    await persistEnvVar(v.name, v.rec!)
     persistedVars.value.add(v.name)
     persistedVars.value = new Set(persistedVars.value)
     reinitTerminalSilent()
     success(t('envVars.message.applySuccess', { name: v.name, value: v.rec }))
     notifyEnvVarChange()
     await loadData()
-  } catch (e: any) {
+  } catch (e: unknown) {
     error(t('envVars.message.applyFailed', { error: String(e) }))
   }
 }
@@ -325,7 +325,7 @@ async function doDeactivateVar(v: EnvVarInfo) {
     success(t('envVars.message.deactivateSuccess', { name: v.name }))
     notifyEnvVarChange()
     await loadData()
-  } catch (e: any) {
+  } catch (e: unknown) {
     error(t('envVars.message.deactivateFailed', { error: String(e) }))
   }
 }
@@ -362,7 +362,7 @@ async function deleteVar(v: EnvVarInfo) {
     success(t('envVars.dialog.deleteSuccess', { name: v.name }))
     notifyEnvVarChange()
     await loadData()
-  } catch (e: any) {
+  } catch (e: unknown) {
     error(t('envVars.message.deleteFailed', { error: String(e) }))
   }
 }

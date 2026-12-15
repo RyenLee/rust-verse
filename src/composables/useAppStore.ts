@@ -1,13 +1,14 @@
 import { ref } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { PhysicalPosition, PhysicalSize } from '@tauri-apps/api/dpi'
+import type { Store } from '@tauri-apps/plugin-store'
 
-let storeInstance: any = null
+let storeInstance: Store | null = null
 
-async function getStore() {
+async function getStore(): Promise<Store> {
   if (!storeInstance) {
     const { load } = await import('@tauri-apps/plugin-store')
-    storeInstance = await load('app-store.json', { autoSave: true })
+    storeInstance = await load('app-store.json', { autoSave: true, defaults: {} })
   }
   return storeInstance
 }

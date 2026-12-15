@@ -8,6 +8,7 @@ import PageLayout from '../components/PageLayout.vue'
 import SectionTitle from '../components/SectionTitle.vue'
 import { useEnvVars } from '../composables/useEnvVars'
 import { useToast } from '../composables/useToast'
+import { extractErrorMessage } from '../composables/useError'
 import { useTerminalReinit } from '../composables/useTerminalReinit'
 
 const { t } = useI18n()
@@ -57,8 +58,8 @@ const switching = ref('')
 async function loadSources() {
   try {
     sources.value = await invoke<MirrorSource[]>('list_rustup_mirror_sources')
-  } catch (e: any) {
-    error(t('rustupMirror.message.loadFailed', { error: e?.message || String(e) }))
+  } catch (e: unknown) {
+    error(t('rustupMirror.message.loadFailed', { error: extractErrorMessage(e) }))
   }
 }
 
@@ -71,8 +72,8 @@ async function loadCurrent() {
     ])
     currentDistServer.value = dist.value
     currentUpdateRoot.value = update.value
-  } catch (e: any) {
-    error(t('rustupMirror.message.loadFailed', { error: e?.message || String(e) }))
+  } catch (e: unknown) {
+    error(t('rustupMirror.message.loadFailed', { error: extractErrorMessage(e) }))
   } finally {
     loading.value = false
   }
@@ -89,8 +90,8 @@ async function handleSwitch(source: MirrorSource) {
     currentUpdateRoot.value = source.update_root
     reinitTerminalSilent()
     success(t('rustupMirror.message.switchSuccess', { name: getDisplayName(source) }))
-  } catch (e: any) {
-    error(t('rustupMirror.message.switchFailed', { error: e?.message || String(e) }))
+  } catch (e: unknown) {
+    error(t('rustupMirror.message.switchFailed', { error: extractErrorMessage(e) }))
   } finally {
     switching.value = ''
   }
@@ -104,8 +105,8 @@ async function handleDefault() {
     currentUpdateRoot.value = ''
     reinitTerminalSilent()
     success(t('rustupMirror.message.defaultSuccess'))
-  } catch (e: any) {
-    error(t('rustupMirror.message.defaultFailed', { error: e?.message || String(e) }))
+  } catch (e: unknown) {
+    error(t('rustupMirror.message.defaultFailed', { error: extractErrorMessage(e) }))
   } finally {
     switching.value = ''
   }
@@ -170,11 +171,11 @@ async function handleSave() {
     }
     closeFormDialog()
     await loadSources()
-  } catch (e: any) {
+  } catch (e: unknown) {
     if (editingId.value) {
-      error(t('rustupMirror.message.editFailed', { error: e?.message || String(e) }))
+      error(t('rustupMirror.message.editFailed', { error: extractErrorMessage(e) }))
     } else {
-      error(t('rustupMirror.message.addFailed', { error: e?.message || String(e) }))
+      error(t('rustupMirror.message.addFailed', { error: extractErrorMessage(e) }))
     }
   } finally {
     formSaving.value = false
@@ -205,8 +206,8 @@ async function confirmDelete() {
     await invoke('delete_rustup_mirror_source', { id: source.id })
     success(t('rustupMirror.message.deleteSuccess', { name: getDisplayName(source) }))
     await loadSources()
-  } catch (e: any) {
-    error(t('rustupMirror.message.deleteFailed', { error: e?.message || String(e) }))
+  } catch (e: unknown) {
+    error(t('rustupMirror.message.deleteFailed', { error: extractErrorMessage(e) }))
   } finally {
     deletingId.value = ''
     showDeleteConfirm.value = false

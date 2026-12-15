@@ -1,4 +1,3 @@
-
 /// Current Unix timestamp in milliseconds.
 ///
 /// Used across persistence and infrastructure layers for consistent

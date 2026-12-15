@@ -13,6 +13,7 @@ import { useResponsiveListHeight } from '../composables/useResponsiveListHeight'
 import { useRustup, type TargetInfo } from '../composables/useRustup'
 import { useToolchainOptions } from '../composables/useToolchainOptions'
 import { useBackgroundTask } from '../composables/useBackgroundTask'
+import { extractErrorMessage } from '../composables/useError'
 
 const { t } = useI18n()
 const { listTargets, addTarget, removeTarget } = useRustup()
@@ -40,8 +41,8 @@ async function loadTargets() {
   try {
     targets.value = await listTargets(selectedToolchain.value)
     loaded.value = true
-  } catch (e: any) {
-    errorMessage.value = e?.message || String(e)
+  } catch (e: unknown) {
+    errorMessage.value = extractErrorMessage(e)
   } finally {
     loading.value = false
   }
@@ -82,7 +83,7 @@ async function toggleTarget(target: TargetInfo) {
   } catch (e) {
     progressStatus.value = 'error'
     progressStatusText.value = t('targets.progress.failed', { name: targetName })
-    progressLogs.value.push(`Error: ${e?.message || String(e)}`)
+    progressLogs.value.push(`Error: ${(e as { message?: string })?.message || String(e)}`)
     bgTask.finishTask('failed')
   }
 }

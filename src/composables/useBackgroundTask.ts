@@ -51,16 +51,6 @@ function saveToStorage(s: BackgroundTaskState): void {
   }
 }
 
-function loadFromStorage(): PersistedState | null {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return null
-    return JSON.parse(raw) as PersistedState
-  } catch {
-    return null
-  }
-}
-
 function clearStorage(): void {
   try {
     localStorage.removeItem(STORAGE_KEY)
@@ -82,9 +72,6 @@ const initialState: BackgroundTaskState = {
 }
 
 const state = reactive<BackgroundTaskState>({ ...initialState })
-
-/** Callback invoked to hide the owner dialog when minimizing. */
-let onHideDialog: (() => void) | null = null
 
 /** Callback invoked to show the owner dialog when restoring. */
 let onShowDialog: (() => void) | null = null
@@ -270,7 +257,6 @@ export function useBackgroundTask() {
    */
   function minimize(onHide: () => void, onShow: () => void) {
     state.minimized = true
-    onHideDialog = onHide
     onShowDialog = onShow
     // Trigger the hide immediately
     onHide()
@@ -280,7 +266,6 @@ export function useBackgroundTask() {
   function restore() {
     state.minimized = false
     onShowDialog?.()
-    onHideDialog = null
     onShowDialog = null
   }
 

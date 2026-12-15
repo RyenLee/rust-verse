@@ -1,54 +1,35 @@
 //! Component management commands — thin forwarding layer.
+//!
+//! All business logic lives in `application::services::component`.
 
 use tauri::{AppHandle, State};
 
-use crate::domain::constants::page_route;
+use crate::application::services::component as component_svc;
 use crate::domain::error::AppResult;
-use crate::domain::notification::{Category, NotificationKey, Priority};
-use crate::domain::parsing;
-use crate::infrastructure::exec;
-use crate::infrastructure::notifier;
 use crate::state::AppState;
 
 // Re-export for backward compatibility
-pub use crate::domain::entity::ComponentInfo;
+pub use crate::domain::toolchain::entity::ComponentInfo;
 #[allow(unused_imports)]
-pub use crate::domain::parsing::parse_component_list;
+pub use crate::domain::toolchain::parsing::parse_component_list;
 
 /// List components for a toolchain.
 #[tauri::command]
 pub async fn list_components(
+    app: AppHandle,
     rustup_path: String,
     toolchain: String,
     state: State<'_, AppState>,
 ) -> AppResult<Vec<ComponentInfo>> {
-    crate::infrastructure::system::env::validate_rust_binary(&rustup_path)
-        .map_err(|e| crate::domain::error::AppError::Command(e))?;
-
-    let cache_key = format!("component_list:{}:{}", rustup_path, toolchain);
-    if let Some(cached_json) = state.query_cache.get(&cache_key) {
-        if let Ok(components) = serde_json::from_str::<Vec<ComponentInfo>>(&cached_json) {
-            return Ok(components);
-        }
-    }
-
-    let output = exec::run_command(
+    let parsing = state.config_cache.get_parsing(&*state.store);
+    component_svc::list_components(
+        &app,
+        &*state.query_cache,
+        &parsing,
         &rustup_path,
-        &["component", "list", "--toolchain", &toolchain],
-        30,
+        &toolchain,
     )
-    .await?;
-    let db_parsing = state.config_cache.get_parsing(&*state.store);
-    let components = parsing::parse_component_list(
-        &output,
-        &db_parsing.installed_marker,
-    );
-
-    if let Ok(json) = serde_json::to_string(&components) {
-        state.query_cache.set(cache_key, json);
-    }
-
-    Ok(components)
+    .await
 }
 
 /// Add a component to a toolchain.
@@ -60,60 +41,20 @@ pub async fn add_component(
     toolchain: String,
     component: String,
 ) -> AppResult<()> {
-    crate::infrastructure::system::env::validate_rust_binary(&rustup_path)
-        .map_err(|e| crate::domain::error::AppError::Command(e))?;
-
-    // ── Set running flag & reset cancel flag ──
-    {
-        let mut running = state.task_state.running.lock().unwrap();
-        if *running {
-            return Err(crate::domain::error::AppError::Command(
-                "Another installation or update task is already in progress.".to_string(),
-            ));
-        }
-        *running = true;
-    }
-    state
-        .task_state
-        .cancel_flag
-        .store(false, std::sync::atomic::Ordering::SeqCst);
-    let cancel_notify = state.task_state.cancel_notify.clone();
-
-    let (locale_key, log_event, finished_event) = {
-        let events = state.config_cache.get_events(&*state.store);
-        let locale_key = state.config_cache.get_locale(&*state.store);
-        (locale_key, events.install_log, events.install_finished)
-    };
-
-    let result = exec::run_command_with_cancel(
-        app.clone(),
-        &rustup_path,
-        &["component", "add", &component, "--toolchain", &toolchain],
-        &locale_key,
-        &log_event,
-        &finished_event,
-        120,
-        cancel_notify,
-    )
-    .await;
-
-    // ── Clear running flag ──
-    *state.task_state.running.lock().unwrap() = false;
-    state.query_cache.invalidate_all();
-
-    result?;
-
-    let display_comp = component.clone();
-    notifier::notify(
+    let events = state.config_cache.get_events(&*state.store);
+    let locale_key = state.config_cache.get_locale(&*state.store);
+    component_svc::add_component(
         &app,
-        Category::Operation,
-        Priority::Low,
-        NotificationKey::ComponentAdded,
-        &[("name", &display_comp), ("toolchain", &toolchain)],
-        Some(page_route::COMPONENTS),
-    );
-
-    Ok(())
+        &app,
+        &*state.query_cache,
+        &state.task_state,
+        &events,
+        &locale_key,
+        &rustup_path,
+        &toolchain,
+        &component,
+    )
+    .await
 }
 
 /// Remove a component from a toolchain.
@@ -125,60 +66,20 @@ pub async fn remove_component(
     toolchain: String,
     component: String,
 ) -> AppResult<()> {
-    crate::infrastructure::system::env::validate_rust_binary(&rustup_path)
-        .map_err(|e| crate::domain::error::AppError::Command(e))?;
-
-    // ── Set running flag & reset cancel flag ──
-    {
-        let mut running = state.task_state.running.lock().unwrap();
-        if *running {
-            return Err(crate::domain::error::AppError::Command(
-                "Another installation or update task is already in progress.".to_string(),
-            ));
-        }
-        *running = true;
-    }
-    state
-        .task_state
-        .cancel_flag
-        .store(false, std::sync::atomic::Ordering::SeqCst);
-    let cancel_notify = state.task_state.cancel_notify.clone();
-
-    let (locale_key, log_event, finished_event) = {
-        let events = state.config_cache.get_events(&*state.store);
-        let locale_key = state.config_cache.get_locale(&*state.store);
-        (locale_key, events.install_log, events.install_finished)
-    };
-
-    let result = exec::run_command_with_cancel(
-        app.clone(),
-        &rustup_path,
-        &["component", "remove", &component, "--toolchain", &toolchain],
-        &locale_key,
-        &log_event,
-        &finished_event,
-        60,
-        cancel_notify,
-    )
-    .await;
-
-    // ── Clear running flag ──
-    *state.task_state.running.lock().unwrap() = false;
-    state.query_cache.invalidate_all();
-
-    result?;
-
-    let display_comp = component.clone();
-    notifier::notify(
+    let events = state.config_cache.get_events(&*state.store);
+    let locale_key = state.config_cache.get_locale(&*state.store);
+    component_svc::remove_component(
         &app,
-        Category::Operation,
-        Priority::Low,
-        NotificationKey::ComponentRemoved,
-        &[("name", &display_comp), ("toolchain", &toolchain)],
-        Some(page_route::COMPONENTS),
-    );
-
-    Ok(())
+        &app,
+        &*state.query_cache,
+        &state.task_state,
+        &events,
+        &locale_key,
+        &rustup_path,
+        &toolchain,
+        &component,
+    )
+    .await
 }
 
 #[cfg(test)]

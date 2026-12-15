@@ -18,11 +18,24 @@
 
 use crate::domain::base::time::chrono_now_ms;
 use crate::domain::notification::{
-    Category, NewNotification, Notification, NotificationKey, NotifParam, Priority,
+    Category, NewNotification, NotifParam, Notification, NotificationKey, Priority,
 };
 use crate::state::AppState;
 use tauri::Emitter;
 use tauri::Manager;
+
+impl crate::domain::ports::Notifier for tauri::AppHandle {
+    fn notify(
+        &self,
+        category: Category,
+        priority: Priority,
+        key: NotificationKey,
+        params: &[NotifParam],
+        action_route: Option<&str>,
+    ) -> Option<u64> {
+        notify(self, category, priority, key, params, action_route)
+    }
+}
 
 /// Trigger a notification — persist to DB unconditionally, then decide whether
 /// to push a real-time event based on user preferences.
@@ -93,7 +106,7 @@ pub fn notify(
         }
     };
 
-    let id = match (&*state.store).notification_insert_with_settings(
+    let id = match (*state.store).notification_insert_with_settings(
         &json,
         settings.notifications.sound_enabled,
         &settings.notifications.default_priority,

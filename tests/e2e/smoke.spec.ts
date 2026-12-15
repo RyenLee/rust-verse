@@ -1,56 +1,85 @@
 import { expect, test } from '@playwright/test'
+import { openApp } from './helpers/app'
+import { installTauriMock, type MockHandlers } from './helpers/tauri-mock'
+
+// The first test after the vite dev server starts may wait out a cold start.
+test.beforeEach(() => {
+  test.setTimeout(150_000)
+})
+
+/** Handlers shared by every test: welcome-screen detection + toolchain list. */
+function baseHandlers(): MockHandlers {
+  return {
+    refresh_process_path: { result: 'PATH refreshed' },
+    check_env: {
+      result: {
+        rustup_installed: true,
+        cargo_installed: true,
+        rustup_error: null,
+        cargo_error: null,
+        cargo_home: 'C:\\Users\\user\\.cargo',
+        rustup_home: 'C:\\Users\\user\\.rustup',
+      },
+    },
+    list_toolchains: {
+      result: [
+        {
+          name: 'stable-x86_64-pc-windows-msvc',
+          display_name: 'stable',
+          channel: 'stable',
+          is_default: true,
+          is_active: true,
+        },
+      ],
+    },
+  }
+}
 
 test.describe('Smoke Tests', () => {
   test('app loads and shows dashboard', async ({ page }) => {
-    await page.goto('/')
-    // The app should show either the loading screen, onboarding, or dashboard
-    await page.waitForSelector('text=Dashboard', { timeout: 10000 })
-    await expect(page.locator('h1')).toContainText('Dashboard')
+    await installTauriMock(page, baseHandlers())
+    await openApp(page, '/')
+
+    await expect(page).toHaveURL(/#\/$/)
+    await expect(page.locator('.page-title')).toHaveText('Dashboard')
+    // Sidebar brand — the old "Rust Manager" copy no longer exists
+    await expect(page.locator('nav h1')).toHaveText('RustVerse')
+    // Dashboard stats come from the mocked toolchain list
+    await expect(page.getByText('stable-x86_64-pc-windows-msvc')).toBeVisible()
   })
 
   test('sidebar navigation is visible', async ({ page }) => {
-    await page.goto('/')
-    await page.waitForSelector('text=Rust Manager', { timeout: 10000 })
-    await expect(page.locator('nav')).toBeVisible()
-    await expect(page.locator('text=Toolchains')).toBeVisible()
-    await expect(page.locator('text=Components')).toBeVisible()
-    await expect(page.locator('text=Targets')).toBeVisible()
-    await expect(page.locator('text=Overrides')).toBeVisible()
-    await expect(page.locator('text=Plugins')).toBeVisible()
+    await installTauriMock(page, baseHandlers())
+    await openApp(page, '/')
+
+    const nav = page.locator('nav')
+    await expect(nav).toBeVisible()
+    await expect(nav.getByRole('link', { name: 'Toolchains', exact: true })).toBeVisible()
+    await expect(nav.getByRole('link', { name: 'Components', exact: true })).toBeVisible()
+    await expect(nav.getByRole('link', { name: 'Targets', exact: true })).toBeVisible()
+    await expect(nav.getByRole('link', { name: 'Directory Overrides', exact: true })).toBeVisible()
+    await expect(nav.getByRole('link', { name: 'Cargo Plugins', exact: true })).toBeVisible()
   })
 
-  test('navigate to toolchains page', async ({ page }) => {
-    await page.goto('/')
-    await page.waitForSelector('text=Toolchains', { timeout: 10000 })
-    await page.click('a[href="/toolchains"]')
-    await expect(page.locator('h1')).toContainText('Toolchains')
-  })
+  // Sidebar links are hash hrefs (vue-router hash mode), titles live in .page-title
+  const PAGES: Array<[string, string]> = [
+    ['toolchains', 'Toolchains'],
+    ['plugins', 'Cargo Plugins'],
+    ['components', 'Components'],
+    ['targets', 'Targets'],
+    ['overrides', 'Directory Overrides'],
+  ]
 
-  test('navigate to plugins page', async ({ page }) => {
-    await page.goto('/')
-    await page.waitForSelector('text=Plugins', { timeout: 10000 })
-    await page.click('a[href="/plugins"]')
-    await expect(page.locator('h1')).toContainText('Cargo Plugins')
-  })
+  for (const [label, title] of PAGES) {
+    test(`navigate to ${label} page`, async ({ page }) => {
+      const path = `/${label}`
+      await installTauriMock(page, baseHandlers())
+      await openApp(page, path)
 
-  test('navigate to components page', async ({ page }) => {
-    await page.goto('/')
-    await page.waitForSelector('text=Components', { timeout: 10000 })
-    await page.click('a[href="/components"]')
-    await expect(page.locator('h1')).toContainText('Components')
-  })
-
-  test('navigate to targets page', async ({ page }) => {
-    await page.goto('/')
-    await page.waitForSelector('text=Targets', { timeout: 10000 })
-    await page.click('a[href="/targets"]')
-    await expect(page.locator('h1')).toContainText('Targets')
-  })
-
-  test('navigate to overrides page', async ({ page }) => {
-    await page.goto('/')
-    await page.waitForSelector('text=Overrides', { timeout: 10000 })
-    await page.click('a[href="/overrides"]')
-    await expect(page.locator('h1')).toContainText('Directory Overrides')
-  })
+      // The sidebar entry carries the hash href
+      await expect(page.locator(`nav a[href="#${path}"]`)).toHaveAttribute('href', `#${path}`)
+      await expect(page).toHaveURL(new RegExp(`#${path}$`))
+      await expect(page.locator('.page-title')).toHaveText(title)
+    })
+  }
 })

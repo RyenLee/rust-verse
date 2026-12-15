@@ -144,6 +144,23 @@ function scanLocales(localesSrcDir) {
   return locales;
 }
 
+// Render the [locale] codes + metadata block shared by the three
+// insertion branches in updateConfigToml (mid-section, pre-section and
+// append-at-EOF).
+function renderLocaleBlock(locales) {
+  const lines = [`codes = ${JSON.stringify(locales.map(l => l.code))}`, ''];
+  if (locales.length > 0) {
+    lines.push('# Locale metadata (auto-generated, do not edit manually)');
+    for (const l of locales) {
+      lines.push(`[locale.meta."${l.code}"]`);
+      lines.push(`  name = ${JSON.stringify(l.name)}`);
+      lines.push(`  english_name = ${JSON.stringify(l.english_name)}`);
+    }
+  }
+  lines.push('');
+  return lines;
+}
+
 function updateConfigToml(configPath, locales) {
   if (!fs.existsSync(configPath)) {
     console.error(`[locale-config] config.toml not found at: ${configPath}`);
@@ -173,17 +190,7 @@ function updateConfigToml(configPath, locales) {
       if (line.trim().startsWith('[') && !line.trim().startsWith('[locale.')) {
         inLocaleSection = false;
         // Insert new locale section content before this new section
-        newLines.push(`codes = ${JSON.stringify(locales.map(l => l.code))}`);
-        newLines.push('');
-        if (locales.length > 0) {
-          newLines.push('# Locale metadata (auto-generated, do not edit manually)');
-          for (const l of locales) {
-            newLines.push(`[locale.meta."${l.code}"]`);
-            newLines.push(`  name = ${JSON.stringify(l.name)}`);
-            newLines.push(`  english_name = ${JSON.stringify(l.english_name)}`);
-          }
-        }
-        newLines.push('');
+        newLines.push(...renderLocaleBlock(locales));
         // Don't i++ here, let the loop process this line as part of the new section
         continue;
       }
@@ -201,17 +208,11 @@ function updateConfigToml(configPath, locales) {
         while (nextNonEmpty < lines.length && lines[nextNonEmpty].trim() === '') nextNonEmpty++;
         if (nextNonEmpty < lines.length && lines[nextNonEmpty].trim().startsWith('[') && !lines[nextNonEmpty].trim().startsWith('[locale.')) {
           inLocaleSection = false;
-          newLines.push(`codes = ${JSON.stringify(locales.map(l => l.code))}`);
-          newLines.push('');
-          if (locales.length > 0) {
-            newLines.push('# Locale metadata (auto-generated, do not edit manually)');
-            for (const l of locales) {
-              newLines.push(`[locale.meta."${l.code}"]`);
-              newLines.push(`  name = ${JSON.stringify(l.name)}`);
-              newLines.push(`  english_name = ${JSON.stringify(l.english_name)}`);
-            }
-          }
-          newLines.push('');
+          newLines.push(...renderLocaleBlock(locales));
+          // Consume stale blank lines up to the next section. Without this
+          // they pile up while the block's own trailing blank shifts down,
+          // adding one blank line on every invocation.
+          i = nextNonEmpty - 1;
         }
         i++;
         continue;
@@ -229,16 +230,7 @@ function updateConfigToml(configPath, locales) {
   if (localeSectionIndex === -1) {
     newLines.push('');
     newLines.push('[locale]');
-    newLines.push(`codes = ${JSON.stringify(locales.map(l => l.code))}`);
-    newLines.push('');
-    if (locales.length > 0) {
-      newLines.push('# Locale metadata (auto-generated, do not edit manually)');
-      for (const l of locales) {
-        newLines.push(`[locale.meta."${l.code}"]`);
-        newLines.push(`  name = ${JSON.stringify(l.name)}`);
-        newLines.push(`  english_name = ${JSON.stringify(l.english_name)}`);
-      }
-    }
+    newLines.push(...renderLocaleBlock(locales));
   }
 
   configContent = newLines.join('\n');

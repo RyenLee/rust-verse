@@ -14,6 +14,7 @@ import ProgressDialog from '../components/ProgressDialog.vue'
 import { useRustup, type CargoPluginInfo, type SearchResult } from '../composables/useRustup'
 import { useResponsiveListHeight } from '../composables/useResponsiveListHeight'
 import { useBackgroundTask } from '../composables/useBackgroundTask'
+import { extractErrorMessage } from '../composables/useError'
 
 const { t } = useI18n()
 const {
@@ -21,7 +22,6 @@ const {
   searchPlugins: doSearch,
   installPlugin: doInstall,
   uninstallPlugin: doUninstall,
-  updatePlugin: doUpdate,
   checkPluginUpdates: doCheckUpdates,
 } = useRustup()
 
@@ -52,7 +52,7 @@ const filteredPlugins = computed(() => {
 })
 
 // Responsive list height: filters(56) + search results(~100) + SectionTitle(~30)
-const { listHeight } = useResponsiveListHeight({ filters: 56, aboveList: 130 })
+useResponsiveListHeight({ filters: 56, aboveList: 130 })
 
 async function refresh() {
   loading.value = true
@@ -97,8 +97,8 @@ async function handleSearch() {
   searchError.value = ''
   try {
     searchResults.value = await doSearch(q)
-  } catch (e: any) {
-    const msg = e?.message || String(e)
+  } catch (e: unknown) {
+    const msg = extractErrorMessage(e)
     searchError.value =
       msg.includes('500') || msg.includes('Internal Server Error') ? t('plugins.status.serverError') : msg
   } finally {
@@ -137,9 +137,9 @@ async function installCrateByName(crateName: string) {
     bgTask.finishTask('completed')
     searchQuery.value = ''
     await refresh()
-  } catch (e: any) {
+  } catch (e: unknown) {
     installStatus.value = 'error'
-    const msg = e?.message || String(e)
+    const msg = extractErrorMessage(e)
     installLogs.value.push(`Error: ${msg}`)
     bgTask.finishTask('failed')
   } finally {
@@ -275,7 +275,7 @@ onMounted(async () => {
           >
             <template #badges>
               <StatusBadge v-if="p.is_official" type="default" :label="t('plugins.badge.official')" />
-              <StatusBadge v-if="p.update_available" type="success" :label="t('plugins.badge.updateAvailable')" />
+              <StatusBadge v-if="p.update_available" type="updatable" :label="t('plugins.badge.updateAvailable')" />
             </template>
             <template #actions>
               <button
@@ -309,7 +309,7 @@ onMounted(async () => {
       :message="t('plugins.dialog.uninstallConfirm', { name: confirmUninstall })"
       :confirm-label="t('common.action.uninstall')"
       :danger="true"
-      @confirm="uninstallPlugin(confirmUninstall!)"
+      @confirm="confirmUninstall && uninstallPlugin(confirmUninstall)"
       @cancel="confirmUninstall = null"
     />
 

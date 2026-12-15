@@ -1,5 +1,6 @@
 import { ref, readonly } from 'vue'
 import { check, type Update, type DownloadEvent } from '@tauri-apps/plugin-updater'
+import { extractErrorMessage } from './useError'
 
 export interface AppUpdateState {
   /** Whether an update check is in progress */
@@ -48,16 +49,12 @@ export function useAppUpdater() {
           date: result.date,
           body: result.body,
         }
-        console.log(
-          `[AppUpdater] Update available: ${result.version} (current: ${result.currentVersion})`,
-        )
       } else {
         update.value = null
-        console.log('[AppUpdater] App is up to date')
       }
       return result
-    } catch (e: any) {
-      const msg: string = e?.message || String(e)
+    } catch (e: unknown) {
+      const msg: string = extractErrorMessage(e)
       console.warn('[AppUpdater] Check failed:', msg)
 
       // Classify the error for better UX
@@ -67,7 +64,6 @@ export function useAppUpdater() {
       ) {
         // No latest.json on the server → treat as "up to date", not an error
         checkError.value = null
-        console.log('[AppUpdater] No release JSON found — app is up to date')
       } else if (
         msg.includes('proxy') ||
         msg.includes('tunnel') ||
@@ -150,13 +146,17 @@ export function useAppUpdater() {
             downloadPhase.value = 'installing'
             break
           default:
-            console.warn('[AppUpdater] Unhandled download event:', event.event, event)
+            console.warn(
+              '[AppUpdater] Unhandled download event:',
+              (event as { event: string }).event,
+              event,
+            )
         }
       })
       downloadPhase.value = 'success'
-    } catch (e: any) {
+    } catch (e: unknown) {
       console.error('[AppUpdater] Download/install failed:', e)
-      downloadError.value = e?.message || String(e)
+      downloadError.value = extractErrorMessage(e)
       downloadPhase.value = 'error'
     }
   }
@@ -186,13 +186,17 @@ export function useAppUpdater() {
           case 'Finished':
             break
           default:
-            console.warn('[AppUpdater] Unhandled download event:', event.event, event)
+            console.warn(
+              '[AppUpdater] Unhandled download event:',
+              (event as { event: string }).event,
+              event,
+            )
         }
       })
       downloadPhase.value = 'success'
-    } catch (e: any) {
+    } catch (e: unknown) {
       console.error('[AppUpdater] Download failed:', e)
-      downloadError.value = e?.message || String(e)
+      downloadError.value = extractErrorMessage(e)
       downloadPhase.value = 'error'
     }
   }
@@ -209,9 +213,9 @@ export function useAppUpdater() {
     try {
       await u.install()
       downloadPhase.value = 'success'
-    } catch (e: any) {
+    } catch (e: unknown) {
       console.error('[AppUpdater] Install failed:', e)
-      downloadError.value = e?.message || String(e)
+      downloadError.value = extractErrorMessage(e)
       downloadPhase.value = 'error'
     }
   }

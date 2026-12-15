@@ -1,55 +1,8 @@
 #!/usr/bin/env node
 
 const fs = require('fs').promises
-const fsSync = require('fs')
 const path = require('path')
-
-/**
- * Read the version from src-tauri/config.toml [app] section.
- * This is the canonical version source.
- */
-async function readVersionFromConfigToml() {
-  const configTomlPath = path.join(process.cwd(), 'src-tauri', 'config.toml')
-  let content
-  try {
-    content = await fs.readFile(configTomlPath, 'utf8')
-  } catch (error) {
-    if (error.code === 'ENOENT') {
-      console.error('Error: src-tauri/config.toml not found')
-      process.exit(1)
-    }
-    throw error
-  }
-
-  // Parse TOML manually for the [app] section
-  // Supports: [app], [app.key], multi-line tables
-  const lines = content.split('\n')
-  let inAppSection = false
-
-  for (const line of lines) {
-    const trimmed = line.trim()
-
-    // Detect [app] section start
-    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-      const section = trimmed.slice(1, -1).split('.')[0]
-      inAppSection = section === 'app'
-      continue
-    }
-
-    if (inAppSection) {
-      // Exit on next section
-      if (trimmed.startsWith('[')) break
-
-      const match = trimmed.match(/^version\s*=\s*"([^"]*)"/)
-      if (match) {
-        return match[1]
-      }
-    }
-  }
-
-  console.error('Error: Could not find app.version in src-tauri/config.toml')
-  process.exit(1)
-}
+const { readCanonicalVersion } = require('./lib/release-info.cjs')
 
 async function bumpVersion() {
   const version = process.argv[2]
@@ -69,7 +22,7 @@ async function bumpVersion() {
   }
 
   // Read the canonical version from config.toml
-  const canonicalVersion = await readVersionFromConfigToml()
+  const canonicalVersion = readCanonicalVersion()
   console.log(`Canonical version from config.toml: ${canonicalVersion}`)
 
   // Function to update file if it exists

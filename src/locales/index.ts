@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { createI18n } from 'vue-i18n'
 import { invoke } from '@tauri-apps/api/core'
 
@@ -62,7 +63,7 @@ function buildLocaleListFromGlob(): LocaleInfo[] {
 }
 
 /** In-memory cache of discovered locales (build-time, never empty). */
-let _availableLocales: LocaleInfo[] = buildLocaleListFromGlob()
+const _availableLocales: LocaleInfo[] = buildLocaleListFromGlob()
 
 /** Set of locales whose messages have been loaded into vue-i18n. */
 const loadedLocales = new Set<string>()

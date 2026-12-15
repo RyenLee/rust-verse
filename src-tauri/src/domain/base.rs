@@ -1,4 +1,3 @@
-
 //! Generic domain building blocks — shared helpers with zero dependencies.
 //!
 //! These are cross-cutting utilities that do not belong to any single

@@ -15,9 +15,8 @@ use std::time::Instant;
 use crate::domain::config_keys::keys;
 use crate::domain::repository::DataStore;
 use crate::domain::settings::UserSettings;
-use crate::infrastructure::db::{
-    EventsConfigValues, ParsingConfigValues, get_events_config, get_parsing_config,
-};
+use crate::domain::toolchain::entity::{EventsConfigValues, ParsingConfigValues};
+use crate::infrastructure::db::{get_events_config, get_parsing_config};
 
 const DEFAULT_TTL_SECS: u64 = 300;
 
@@ -53,85 +52,118 @@ impl AppConfigCache {
     }
 
     fn is_fresh<T>(entry: &Option<(Instant, T)>, ttl_secs: u64) -> bool {
-        entry.as_ref().map_or(false, |(ts, _)| ts.elapsed().as_secs() < ttl_secs)
+        entry
+            .as_ref()
+            .is_some_and(|(ts, _)| ts.elapsed().as_secs() < ttl_secs)
     }
 
     fn warm_locale_and_timeout(&self, store: &dyn DataStore) {
-    let batch = store.get_config_batch(&[keys::LOCALE_FORCE, keys::TIMEOUT_RUSTUP_CHECK]);
-    let locale = batch
-        .get(keys::LOCALE_FORCE)
-        .cloned()
-        .unwrap_or_else(crate::infrastructure::config::defaults::force_locale);
-    let timeout = batch
-        .get(keys::TIMEOUT_RUSTUP_CHECK)
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(30);
-    let now = Instant::now();
-    *self.locale.write().unwrap() = Some((now, Arc::new(locale)));
-    *self.timeout_rustup_check.write().unwrap() = Some((now, Arc::new(timeout)));
-}
+        let batch = store.get_config_batch(&[keys::LOCALE_FORCE, keys::TIMEOUT_RUSTUP_CHECK]);
+        let locale = batch
+            .get(keys::LOCALE_FORCE)
+            .cloned()
+            .unwrap_or_else(crate::infrastructure::config::defaults::force_locale);
+        let timeout = batch
+            .get(keys::TIMEOUT_RUSTUP_CHECK)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(30);
+        let now = Instant::now();
+        *self.locale.write().unwrap_or_else(|e| e.into_inner()) = Some((now, Arc::new(locale)));
+        *self
+            .timeout_rustup_check
+            .write()
+            .unwrap_or_else(|e| e.into_inner()) = Some((now, Arc::new(timeout)));
+    }
 
     pub fn get_events(&self, store: &dyn DataStore) -> EventsConfigValues {
-    {
-        let guard = self.events.read().unwrap();
-        if Self::is_fresh(&guard, self.ttl_secs) {
-            return (*guard.as_ref().unwrap().1).clone();  // Arc deref + clone
+        {
+            let guard = self.events.read().unwrap_or_else(|e| e.into_inner());
+            if Self::is_fresh(&guard, self.ttl_secs)
+                && let Some((_, value)) = guard.as_ref()
+            {
+                return (**value).clone(); // Arc deref + clone
+            }
         }
+        let events = Arc::new(get_events_config(store));
+        *self.events.write().unwrap_or_else(|e| e.into_inner()) =
+            Some((Instant::now(), Arc::clone(&events)));
+        (*events).clone()
     }
-    let events = Arc::new(get_events_config(store));
-    *self.events.write().unwrap() = Some((Instant::now(), Arc::clone(&events)));
-    (*events).clone()
-}
 
-pub fn get_parsing(&self, store: &dyn DataStore) -> ParsingConfigValues {
-    {
-        let guard = self.parsing.read().unwrap();
-        if Self::is_fresh(&guard, self.ttl_secs) {
-            return (*guard.as_ref().unwrap().1).clone();
+    pub fn get_parsing(&self, store: &dyn DataStore) -> ParsingConfigValues {
+        {
+            let guard = self.parsing.read().unwrap_or_else(|e| e.into_inner());
+            if Self::is_fresh(&guard, self.ttl_secs)
+                && let Some((_, value)) = guard.as_ref()
+            {
+                return (**value).clone();
+            }
         }
+        let parsing = Arc::new(get_parsing_config(store));
+        *self.parsing.write().unwrap_or_else(|e| e.into_inner()) =
+            Some((Instant::now(), Arc::clone(&parsing)));
+        (*parsing).clone()
     }
-    let parsing = Arc::new(get_parsing_config(store));
-    *self.parsing.write().unwrap() = Some((Instant::now(), Arc::clone(&parsing)));
-    (*parsing).clone()
-}
 
     pub fn get_locale(&self, store: &dyn DataStore) -> String {
-    {
-        let guard = self.locale.read().unwrap();
-        if Self::is_fresh(&guard, self.ttl_secs) {
-            return guard.as_ref().unwrap().1.to_string();
+        {
+            let guard = self.locale.read().unwrap_or_else(|e| e.into_inner());
+            if Self::is_fresh(&guard, self.ttl_secs)
+                && let Some((_, value)) = guard.as_ref()
+            {
+                return value.to_string();
+            }
         }
+        self.warm_locale_and_timeout(store);
+        self.locale
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|(_, value)| value.to_string())
+            .unwrap_or_else(crate::infrastructure::config::defaults::force_locale)
     }
-    self.warm_locale_and_timeout(store);
-    self.locale.read().unwrap().as_ref().unwrap().1.to_string()
-}
 
-pub fn get_timeout_rustup_check(&self, store: &dyn DataStore) -> u64 {
-    {
-        let guard = self.timeout_rustup_check.read().unwrap();
-        if Self::is_fresh(&guard, self.ttl_secs) {
-            return *guard.as_ref().unwrap().1;
+    pub fn get_timeout_rustup_check(&self, store: &dyn DataStore) -> u64 {
+        {
+            let guard = self
+                .timeout_rustup_check
+                .read()
+                .unwrap_or_else(|e| e.into_inner());
+            if Self::is_fresh(&guard, self.ttl_secs)
+                && let Some((_, value)) = guard.as_ref()
+            {
+                return **value;
+            }
         }
+        self.warm_locale_and_timeout(store);
+        self.timeout_rustup_check
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|(_, value)| **value)
+            .unwrap_or(30)
     }
-    self.warm_locale_and_timeout(store);
-    *self.timeout_rustup_check.read().unwrap().as_ref().unwrap().1
-}
 
     pub fn invalidate(&self) {
-        *self.events.write().unwrap() = None;
-        *self.parsing.write().unwrap() = None;
-        *self.locale.write().unwrap() = None;
-        *self.timeout_rustup_check.write().unwrap() = None;
-        *self.settings.write().unwrap() = None;
+        *self.events.write().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.parsing.write().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.locale.write().unwrap_or_else(|e| e.into_inner()) = None;
+        *self
+            .timeout_rustup_check
+            .write()
+            .unwrap_or_else(|e| e.into_inner()) = None;
+        *self.settings.write().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     /// P3: Cached UserSettings getter — avoids repeated JSON parsing in notifier.
     /// Returns a clone of the cached settings (or fetches from DB on miss/expiry).
     pub fn get_settings(&self, store: &dyn DataStore) -> UserSettings {
         {
-            let guard = self.settings.read().unwrap();
-            if Self::is_fresh(&guard, self.ttl_secs) {
-                return (*guard.as_ref().unwrap().1).clone();
+            let guard = self.settings.read().unwrap_or_else(|e| e.into_inner());
+            if Self::is_fresh(&guard, self.ttl_secs)
+                && let Some((_, value)) = guard.as_ref()
+            {
+                return (**value).clone();
             }
         }
         let settings = store
@@ -139,7 +171,14 @@ pub fn get_timeout_rustup_check(&self, store: &dyn DataStore) -> u64 {
             .and_then(|json| serde_json::from_str::<UserSettings>(&json).ok())
             .unwrap_or_default();
         let result = settings.clone();
-        *self.settings.write().unwrap() = Some((Instant::now(), Arc::new(settings)));
+        *self.settings.write().unwrap_or_else(|e| e.into_inner()) =
+            Some((Instant::now(), Arc::new(settings)));
         result
+    }
+}
+
+impl Default for AppConfigCache {
+    fn default() -> Self {
+        Self::new()
     }
 }

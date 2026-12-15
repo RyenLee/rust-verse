@@ -6,13 +6,14 @@ import { useAppStore } from '../composables/useAppStore'
 import { useDataRefresh } from '../composables/useDataRefresh'
 import { useTerminalReinit } from '../composables/useTerminalReinit'
 import { useToast } from '../composables/useToast'
+import { extractErrorMessage } from '../composables/useError'
 import PageLayout from '../components/PageLayout.vue'
 
 const { t } = useI18n()
 const { isDark, themeMode, setTheme } = useAppStore()
 const { notifyNotifSettingsChange } = useDataRefresh()
 const { reinitTerminal } = useTerminalReinit()
-const { success: toastSuccess, error: toastError } = useToast()
+const { success: toastSuccess } = useToast()
 
 interface NotificationsConfig {
   enabled: boolean
@@ -193,11 +194,11 @@ async function commitSetting(key: SettingKey) {
     if (key.startsWith('notifications.')) {
       notifyNotifSettingsChange()
     }
-  } catch (e: any) {
+  } catch (e: unknown) {
     // FAILURE — revert UI to the snapshot so user sees what's actually on disk
     settings.value = snapshot
     actionState[key] = 'error'
-    actionError[key] = e?.message || String(e)
+    actionError[key] = extractErrorMessage(e)
     savedTimers[key] = setTimeout(() => {
       actionState[key] = 'idle'
       actionError[key] = ''
@@ -292,11 +293,6 @@ function handleSelect(key: SettingKey, value: number | string) {
   }
 
   commitSetting(key)
-}
-
-// ── Input handler: save via dedicated apply button ──
-async function handleApplyProxy() {
-  commitSetting('proxy_host')
 }
 
 // ── Load settings from database → restore saved state ──

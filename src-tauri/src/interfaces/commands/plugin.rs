@@ -1,38 +1,31 @@
 //! Cargo plugin management commands — thin forwarding layer.
+//!
+//! All business logic lives in `application::services::plugin`.
 
 use tauri::{AppHandle, State};
 
+use crate::application::services::plugin as plugin_svc;
 use crate::domain::config_keys::keys;
 use crate::domain::error::AppResult;
-use crate::domain::notification::{Category, NotificationKey, Priority};
-use crate::domain::parsing;
-use crate::infrastructure::exec;
 use crate::infrastructure::logger;
-use crate::infrastructure::notifier;
 use crate::state::AppState;
 
 // Re-export for backward compatibility
-pub use crate::domain::entity::{CargoPluginInfo, SearchResult};
+pub use crate::domain::toolchain::entity::{CargoPluginInfo, SearchResult};
 #[allow(unused_imports)]
-pub use crate::domain::parsing::{parse_cargo_plugin_list, parse_search_results};
+pub use crate::domain::toolchain::parsing::{parse_cargo_plugin_list, parse_search_results};
 
 /// List installed cargo plugins.
 #[tauri::command]
 pub async fn list_cargo_plugins(
+    app: AppHandle,
     cargo_path: String,
     state: State<'_, AppState>,
 ) -> AppResult<Vec<CargoPluginInfo>> {
     logger::logger().info("plugin", "list_cargo_plugins requested");
-    crate::infrastructure::system::env::validate_rust_binary(&cargo_path)
-        .map_err(|e| crate::domain::error::AppError::Command(e))?;
-    let output = exec::run_command(&cargo_path, &["install", "--list"], 30).await?;
-    let db_parsing = state.config_cache.get_parsing(&*state.store);
-    let official_names = (&*state.store).get_plugin_names();
-    Ok(parsing::parse_cargo_plugin_list(
-        &output,
-        &db_parsing.cargo_prefix,
-        &official_names,
-    ))
+    let parsing = state.config_cache.get_parsing(&*state.store);
+    let official_names = (*state.store).get_plugin_names();
+    plugin_svc::list_cargo_plugins(&app, &parsing, &cargo_path, &official_names).await
 }
 
 /// Install a cargo plugin with streaming output.
@@ -47,74 +40,18 @@ pub async fn install_plugin(
         "install_plugin",
         &format!("cargo_path={:?}, crate_name={:?}", cargo_path, crate_name),
     );
-    crate::infrastructure::system::env::validate_rust_binary(&cargo_path)
-        .map_err(|e| crate::domain::error::AppError::Command(e))?;
-    let (locale_key, log_event, finished_event) = {
-        let events = state.config_cache.get_events(&*state.store);
-        let locale_key = state.config_cache.get_locale(&*state.store);
-        (
-            locale_key,
-            events.plugin_install_log,
-            events.plugin_install_finished,
-        )
-    };
-
-    // ── Set running flag & reset cancel flag ──
-    {
-        let mut running = state.task_state.running.lock().unwrap();
-        if *running {
-            return Err(crate::domain::error::AppError::Command(
-                "Another installation or update task is already in progress.".to_string(),
-            ));
-        }
-        *running = true;
-    }
-    state
-        .task_state
-        .cancel_flag
-        .store(false, std::sync::atomic::Ordering::SeqCst);
-    let cancel_notify = state.task_state.cancel_notify.clone();
-
-    let result = exec::run_command_with_cancel(
-        app.clone(),
-        &cargo_path,
-        &["install", &crate_name],
+    let events = state.config_cache.get_events(&*state.store);
+    let locale_key = state.config_cache.get_locale(&*state.store);
+    plugin_svc::install_plugin(
+        &app,
+        &app,
+        &state.task_state,
+        &events,
         &locale_key,
-        &log_event,
-        &finished_event,
-        600,
-        cancel_notify,
+        &cargo_path,
+        &crate_name,
     )
-    .await;
-
-    // ── Clear running flag ──
-    *state.task_state.running.lock().unwrap() = false;
-
-    match result {
-        Ok(()) => {
-            let display_name = crate_name.clone();
-            notifier::notify(
-                &app,
-                Category::Install,
-                Priority::Low,
-                NotificationKey::PluginInstalled,
-                &[("name", &display_name)],
-                Some("/plugins"),
-            );
-            Ok(())
-        }
-        Err(e) => {
-            notifier::notify(
-                &app,
-                Category::Operation,
-                Priority::Low,
-                NotificationKey::PluginInstallFailed,
-                &[("name", &crate_name), ("error", &format!("{e}"))],
-                Some("/plugins"),
-            );
-            Err(e)
-        }
-    }
+    .await
 }
 
 /// Update a cargo plugin to the latest version.
@@ -129,77 +66,24 @@ pub async fn update_plugin(
         "update_plugin",
         &format!("cargo_path={:?}, crate_name={:?}", cargo_path, crate_name),
     );
-    crate::infrastructure::system::env::validate_rust_binary(&cargo_path)
-        .map_err(|e| crate::domain::error::AppError::Command(e))?;
-    let (locale_key, log_event, finished_event) = {
-        let events = state.config_cache.get_events(&*state.store);
-        let locale_key = state.config_cache.get_locale(&*state.store);
-        (
-            locale_key,
-            events.plugin_install_log,
-            events.plugin_install_finished,
-        )
-    };
-
-    {
-        let mut running = state.task_state.running.lock().unwrap();
-        if *running {
-            return Err(crate::domain::error::AppError::Command(
-                "Another installation or update task is already in progress.".to_string(),
-            ));
-        }
-        *running = true;
-    }
-    state
-        .task_state
-        .cancel_flag
-        .store(false, std::sync::atomic::Ordering::SeqCst);
-    let cancel_notify = state.task_state.cancel_notify.clone();
-
-    let result = exec::run_command_with_cancel(
-        app.clone(),
-        &cargo_path,
-        &["install", "--force", &crate_name],
+    let events = state.config_cache.get_events(&*state.store);
+    let locale_key = state.config_cache.get_locale(&*state.store);
+    plugin_svc::update_plugin(
+        &app,
+        &app,
+        &state.task_state,
+        &events,
         &locale_key,
-        &log_event,
-        &finished_event,
-        600,
-        cancel_notify,
+        &cargo_path,
+        &crate_name,
     )
-    .await;
-
-    *state.task_state.running.lock().unwrap() = false;
-
-    match result {
-        Ok(()) => {
-            let display_name = crate_name.clone();
-            notifier::notify(
-                &app,
-                Category::Update,
-                Priority::Low,
-                NotificationKey::PluginUpdated,
-                &[("name", &display_name)],
-                Some("/plugins"),
-            );
-            Ok(())
-        }
-        Err(e) => {
-            notifier::notify(
-                &app,
-                Category::Operation,
-                Priority::Low,
-                NotificationKey::PluginUpdateFailed,
-                &[("name", &crate_name), ("error", &format!("{e}"))],
-                Some("/plugins"),
-            );
-            Err(e)
-        }
-    }
+    .await
 }
 
 /// Check for updates for installed plugins.
 #[tauri::command]
 pub async fn check_plugin_updates(
+    app: AppHandle,
     cargo_path: String,
     plugins: Vec<(String, String)>,
     state: State<'_, AppState>,
@@ -208,56 +92,11 @@ pub async fn check_plugin_updates(
         "check_plugin_updates",
         &format!("cargo_path={:?}, plugins={:?}", cargo_path, plugins),
     );
-    crate::infrastructure::system::env::validate_rust_binary(&cargo_path)
-        .map_err(|e| crate::domain::error::AppError::Command(e))?;
-
-    let timeout = (&*state.store)
+    let timeout = (*state.store)
         .get_config(keys::TIMEOUT_CARGO_SEARCH)
         .and_then(|s| s.parse().ok())
         .unwrap_or_else(crate::infrastructure::config::defaults::cargo_search_seconds);
-
-    let mut results = Vec::new();
-    for (crate_name, installed_version) in plugins {
-        let output = match exec::run_command_with_timeout(
-            &cargo_path,
-            &["search", "--registry", "crates-io", &crate_name],
-            timeout,
-        )
-        .await
-        {
-            Ok(o) => o,
-            Err(_) => {
-                results.push((crate_name, false));
-                continue;
-            }
-        };
-
-        let search_results = parsing::parse_search_results(&output);
-        let has_update = match search_results.into_iter().find(|r| r.name == crate_name) {
-            Some(result) => {
-                let installed = match semver::Version::parse(&installed_version) {
-                    Ok(v) => v,
-                    Err(_) => {
-                        results.push((crate_name, false));
-                        continue;
-                    }
-                };
-                let latest = match semver::Version::parse(&result.version) {
-                    Ok(v) => v,
-                    Err(_) => {
-                        results.push((crate_name, false));
-                        continue;
-                    }
-                };
-                latest > installed
-            }
-            None => false,
-        };
-
-        results.push((crate_name, has_update));
-    }
-
-    Ok(results)
+    plugin_svc::check_plugin_updates(&app, &cargo_path, plugins, timeout).await
 }
 
 /// Uninstall a cargo plugin.
@@ -271,27 +110,13 @@ pub async fn uninstall_plugin(
         "plugin",
         &format!("uninstall_plugin requested: {}", crate_name),
     );
-    crate::infrastructure::system::env::validate_rust_binary(&cargo_path)
-        .map_err(|e| crate::domain::error::AppError::Command(e))?;
-    exec::run_command(&cargo_path, &["uninstall", &crate_name], 120).await?;
-
-    // ── Notification: plugin uninstalled ──
-    let display_name = crate_name.clone();
-    notifier::notify(
-        &app,
-        Category::Install,
-        Priority::Low,
-        NotificationKey::PluginUninstalled,
-        &[("name", &display_name)],
-        Some("/plugins"),
-    );
-
-    Ok(())
+    plugin_svc::uninstall_plugin(&app, &app, &cargo_path, &crate_name).await
 }
 
 /// Search for cargo plugins using `cargo search`.
 #[tauri::command]
 pub async fn search_plugins(
+    app: AppHandle,
     cargo_path: String,
     query: String,
     state: State<'_, AppState>,
@@ -300,19 +125,11 @@ pub async fn search_plugins(
         "search_plugins",
         &format!("cargo_path={:?}, query={:?}", cargo_path, query),
     );
-    crate::infrastructure::system::env::validate_rust_binary(&cargo_path)
-        .map_err(|e| crate::domain::error::AppError::Command(e))?;
-    let timeout = (&*state.store)
+    let timeout = (*state.store)
         .get_config(keys::TIMEOUT_CARGO_SEARCH)
         .and_then(|s| s.parse().ok())
         .unwrap_or_else(crate::infrastructure::config::defaults::cargo_search_seconds);
-    let output = exec::run_command_with_timeout(
-        &cargo_path,
-        &["search", "--registry", "crates-io", &query],
-        timeout,
-    )
-    .await?;
-    Ok(parsing::parse_search_results(&output))
+    plugin_svc::search_plugins(&app, &cargo_path, &query, timeout).await
 }
 
 #[cfg(test)]

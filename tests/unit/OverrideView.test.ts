@@ -36,6 +36,7 @@ describe('OverrideView', () => {
     vi.mocked(invoke).mockImplementation((cmd: string) => {
       if (cmd === 'list_toolchains') return Promise.resolve([{ name: 'nightly', channel: 'nightly', is_default: false, is_active: false }])
       if (cmd === 'list_overrides') return Promise.resolve([{ path: '/home/user/project', toolchain: 'nightly' }])
+      return Promise.resolve([])
     })
     const router = createTestRouter()
     const wrapper = mount(OverrideView, {
@@ -52,6 +53,7 @@ describe('OverrideView', () => {
     vi.mocked(invoke).mockImplementation((cmd: string) => {
       if (cmd === 'list_toolchains') return Promise.resolve([{ name: 'stable', channel: 'stable', is_default: true, is_active: true }])
       if (cmd === 'list_overrides') return Promise.resolve([])
+      return Promise.resolve([])
     })
     const router = createTestRouter()
     const wrapper = mount(OverrideView, {
@@ -79,6 +81,7 @@ describe('OverrideView', () => {
     vi.mocked(invoke).mockImplementation((cmd: string) => {
       if (cmd === 'list_toolchains') return Promise.resolve([{ name: 'stable', channel: 'stable', is_default: true, is_active: true }])
       if (cmd === 'list_overrides') return Promise.resolve([{ path: '/project', toolchain: 'stable' }])
+      return Promise.resolve([])
     })
     const router = createTestRouter()
     const wrapper = mount(OverrideView, {

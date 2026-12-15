@@ -6,6 +6,7 @@ const props = withDefaults(defineProps<{
   max?: number
   label?: string
 }>(), {
+  label: undefined,
   max: 500,
 })
 

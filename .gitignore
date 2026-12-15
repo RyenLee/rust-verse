@@ -21,18 +21,26 @@ dist-ssr
 *.sln
 *.sw?
 *.tsbuildinfo
-*.local
 LOCAL_NOTES.md
+*.code-workspace
+*~
+*.un~
 .env
 target/
 src-tauri/gen/
+src-tauri/WixTools/
 .tauri-signer-key
 .tauri/
 .pnpm-store/
+package-lock.json
+yarn.lock
+bun.lockb
 .vscode/
 .trae/
+.trae-html-share-packages/
 rules/
 .ai/
+.screenshots/
 /docs/debug-sessions/*
 
 # Test & coverage
@@ -41,9 +49,36 @@ test-results/
 playwright-report/
 .eslintcache
 
+# OS
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+._*
+
+# Release artifacts (Tauri installers)
+*.msi
+*.msi.zip
+*.exe
+*.dmg
+*.AppImage
+*.deb
+*.rpm
+*.app.tar.gz
+*.sig
+
+# Certificates & keys
+*.pem
+*.p12
+*.pfx
+
 # Misc
 *.tgz
 *.tmp
 .cache/
 .env.*
+!.env.example
+*.bak
+*.orig
+*.rej
 

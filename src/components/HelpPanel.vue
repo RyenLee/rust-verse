@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { open } from '@tauri-apps/plugin-shell'
 import { useStore } from '../store'
 
-const props = defineProps<{
+defineProps<{
   visible: boolean
 }>()
 

@@ -19,6 +19,18 @@ impl Drop for QueryCache {
     }
 }
 
+impl crate::domain::ports::QueryCachePort for QueryCache {
+    fn get(&self, key: &str) -> Option<String> {
+        QueryCache::get(self, key)
+    }
+    fn set(&self, key: String, value: String) {
+        QueryCache::set(self, key, value)
+    }
+    fn invalidate_all(&self) {
+        QueryCache::invalidate_all(self)
+    }
+}
+
 impl QueryCache {
     pub fn new(ttl_secs: u64) -> Self {
         Self {

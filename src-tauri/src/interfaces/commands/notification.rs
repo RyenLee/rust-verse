@@ -14,7 +14,9 @@ pub fn notify_create(
     new: NewNotification,
 ) -> Result<u64, String> {
     let json = serde_json::to_string(&new).map_err(|e| e.to_string())?;
-    (&*state.store).notification_insert(&json).map_err(|e| e.to_string())
+    (*state.store)
+        .notification_insert(&json)
+        .map_err(|e| e.to_string())
 }
 
 /// List notifications, newest first.
@@ -28,7 +30,7 @@ pub fn notify_list(
     let limit = limit.unwrap_or(u64::MAX) as usize;
     let offset = offset.unwrap_or(0) as usize;
     // P1: Use paginated query to avoid loading all notifications into memory
-    let pairs = (&*state.store)
+    let pairs = (*state.store)
         .notification_list_paginated(limit, offset)
         .map_err(|e| e.to_string())?;
     let page: Vec<Notification> = pairs
@@ -42,57 +44,52 @@ pub fn notify_list(
     Ok(page)
 }
 
-/// Get total count of notifications (O(1) counter read, no full table scan).
+/// Get total count of notifications (full table scan; auto-cleanup keeps it bounded).
 #[tauri::command]
-pub fn notify_count(
-    state: tauri::State<'_, AppState>,
-) -> Result<u64, String> {
-    (&*state.store)
+pub fn notify_count(state: tauri::State<'_, AppState>) -> Result<u64, String> {
+    (*state.store)
         .notification_count()
         .map_err(|e| e.to_string())
 }
 
 /// Mark a notification as read.
 #[tauri::command]
-pub fn notify_mark_read(
-    state: tauri::State<'_, AppState>,
-    id: u64,
-) -> Result<(), String> {
-    (&*state.store).notification_mark_read(id).map_err(|e| e.to_string())
+pub fn notify_mark_read(state: tauri::State<'_, AppState>, id: u64) -> Result<(), String> {
+    (*state.store)
+        .notification_mark_read(id)
+        .map_err(|e| e.to_string())
 }
 
 /// Mark a notification as unread.
 #[tauri::command]
-pub fn notify_mark_unread(
-    state: tauri::State<'_, AppState>,
-    id: u64,
-) -> Result<(), String> {
-    (&*state.store).notification_mark_unread(id).map_err(|e| e.to_string())
+pub fn notify_mark_unread(state: tauri::State<'_, AppState>, id: u64) -> Result<(), String> {
+    (*state.store)
+        .notification_mark_unread(id)
+        .map_err(|e| e.to_string())
 }
 
 /// Delete a single notification.
 #[tauri::command]
-pub fn notify_delete(
-    state: tauri::State<'_, AppState>,
-    id: u64,
-) -> Result<(), String> {
-    (&*state.store).notification_delete(id).map_err(|e| e.to_string())
+pub fn notify_delete(state: tauri::State<'_, AppState>, id: u64) -> Result<(), String> {
+    (*state.store)
+        .notification_delete(id)
+        .map_err(|e| e.to_string())
 }
 
 /// Delete all notifications.
 #[tauri::command]
-pub fn notify_delete_all(
-    state: tauri::State<'_, AppState>,
-) -> Result<(), String> {
-    (&*state.store).notification_delete_all().map_err(|e| e.to_string())
+pub fn notify_delete_all(state: tauri::State<'_, AppState>) -> Result<(), String> {
+    (*state.store)
+        .notification_delete_all()
+        .map_err(|e| e.to_string())
 }
 
 /// Get the count of unread notifications.
 #[tauri::command]
-pub fn notify_unread_count(
-    state: tauri::State<'_, AppState>,
-) -> Result<u64, String> {
-    (&*state.store).notification_unread_count().map_err(|e| e.to_string())
+pub fn notify_unread_count(state: tauri::State<'_, AppState>) -> Result<u64, String> {
+    (*state.store)
+        .notification_unread_count()
+        .map_err(|e| e.to_string())
 }
 
 /// Delete all read notifications older than `before_ms` (Unix timestamp in milliseconds).
@@ -101,7 +98,7 @@ pub fn notification_delete_read_before(
     state: tauri::State<'_, AppState>,
     before_ms: i64,
 ) -> Result<u64, String> {
-    (&*state.store)
+    (*state.store)
         .notification_delete_read_before(before_ms)
         .map_err(|e| e.to_string())
 }

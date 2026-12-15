@@ -216,16 +216,6 @@ async function deleteReadBefore() {
   }
 }
 
-async function refreshUnreadCount() {
-  try {
-    const count = await invoke<number>('notify_unread_count')
-    // Only used for global badge (future), local unreadCount computed remains the source of truth
-    return count
-  } catch {
-    return 0
-  }
-}
-
 async function deleteNotification(id: number) {
   try {
     await invoke('notify_delete', { id })
@@ -255,10 +245,6 @@ function confirmDeleteAll() {
   }
 }
 
-async function deleteAll() {
-  confirmDeleteAll()
-}
-
 async function handleClickNotification(n: Notification) {
   if (!n.is_read) {
     await markRead(n.id)
@@ -274,16 +260,6 @@ function priorityClass(p: string) {
     : p === 'medium'
     ? 'bg-amber-500/20 text-amber-400'
     : 'bg-slate-500/20 text-slate-400'
-}
-
-function categoryIcon(c: string): string {
-  const lc = c.toLowerCase()
-  return lc === 'install' ? 'mdi:download-box-outline' : lc === 'update' ? 'mdi:update' : 'mdi:cog-outline'
-}
-
-function categoryClass(c: string) {
-  const lc = c.toLowerCase()
-  return lc === 'install' ? 'text-emerald-400' : lc === 'update' ? 'text-cyan-400' : 'text-violet-400'
 }
 
 function formatTime(ts: number) {
@@ -441,8 +417,8 @@ async function startRealtimeListener() {
       <button
         v-if="notifications.length"
         class="px-3 py-2 rounded-lg bg-amber-600/10 border border-amber-500/15 text-amber-400 text-sm hover:bg-amber-600/20 transition-colors"
-        @click="deleteReadBefore"
         :title="t('notifications.actions.deleteReadBeforeTip') || '清理所有已读通知'"
+        @click="deleteReadBefore"
       >
         {{ t('notifications.actions.deleteReadBefore') || '清理已读' }}
       </button>

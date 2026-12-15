@@ -1,31 +1,25 @@
 //! Mirror management commands — thin forwarding layer.
+//!
+//! All business logic lives in `application::services::mirror`.
 
 use tauri::{AppHandle, State};
 
+use crate::application::services::mirror as mirror_svc;
 use crate::domain::error::AppResult;
-use crate::domain::mirror as mirror_svc;
-use crate::domain::notification::{Category, NotificationKey, Priority};
-use crate::domain::parsing;
-use crate::domain::constants::{page_route, system_binary};
-use crate::infrastructure::exec;
-use crate::infrastructure::notifier;
 use crate::state::AppState;
 
 // Re-export for backward compatibility
 #[allow(unused_imports)]
-pub use crate::domain::entity::{CrmTestResult, MirrorInfo, MirrorLatency};
+pub use crate::domain::mirror::mirror::{validate_best_mode, validate_mirror_name};
 #[allow(unused_imports)]
-pub use crate::domain::mirror::{validate_best_mode, validate_mirror_name};
+pub use crate::domain::toolchain::entity::{CrmTestResult, MirrorInfo, MirrorLatency};
 #[allow(unused_imports)]
-pub use crate::domain::parsing::{parse_mirror_list, parse_test_results};
+pub use crate::domain::toolchain::parsing::{parse_mirror_list, parse_test_results};
 
 /// Check whether crm is installed and functional by running `crm version`.
 #[tauri::command]
-pub async fn check_crm_installed() -> AppResult<bool> {
-    match exec::run_command(system_binary::CRM, &["version"], 10).await {
-        Ok(_) => Ok(true),
-        Err(_) => Ok(false),
-    }
+pub async fn check_crm_installed(app: AppHandle) -> AppResult<bool> {
+    mirror_svc::check_crm_installed(&app).await
 }
 
 /// Install crm via `cargo install crm` with streaming output.
@@ -35,156 +29,59 @@ pub async fn install_crm(
     state: State<'_, AppState>,
     cargo_path: String,
 ) -> AppResult<()> {
-    crate::infrastructure::system::env::validate_rust_binary(&cargo_path)
-        .map_err(|e| crate::domain::error::AppError::Command(e))?;
-    let (locale_key, log_event, finished_event) = {
-        let events = state.config_cache.get_events(&*state.store);
-        let locale_key = state.config_cache.get_locale(&*state.store);
-        (
-            locale_key,
-            events.plugin_install_log,
-            events.plugin_install_finished,
-        )
-    };
-
-    // ── Set running flag & reset cancel flag ──
-    {
-        let mut running = state.task_state.running.lock().unwrap();
-        if *running {
-            return Err(crate::domain::error::AppError::Command(
-                "Another installation or update task is already in progress.".to_string(),
-            ));
-        }
-        *running = true;
-    }
-    state
-        .task_state
-        .cancel_flag
-        .store(false, std::sync::atomic::Ordering::SeqCst);
-    let cancel_notify = state.task_state.cancel_notify.clone();
-
-    let result = exec::run_command_with_cancel(
-        app.clone(),
-        &cargo_path,
-        &["install", "crm"],
-        &locale_key,
-        &log_event,
-        &finished_event,
-        600,
-        cancel_notify,
-    )
-    .await;
-
-    // ── Clear running flag ──
-    *state.task_state.running.lock().unwrap() = false;
-
-    result?;
-
-    // ── Notification: crm installed ──
-    notifier::notify(
+    let events = state.config_cache.get_events(&*state.store);
+    let locale_key = state.config_cache.get_locale(&*state.store);
+    mirror_svc::install_crm(
         &app,
-        Category::Install,
-        Priority::Medium,
-        NotificationKey::CrmInstalled,
-        &[],
-        Some(page_route::MIRRORS),
-    );
-
-    Ok(())
+        &app,
+        &state.task_state,
+        &events,
+        &locale_key,
+        &cargo_path,
+    )
+    .await
 }
 
 /// List available mirrors from `crm list`.
 #[tauri::command]
-pub async fn crm_list() -> AppResult<Vec<MirrorInfo>> {
-    let output = exec::run_command(system_binary::CRM, &["list"], 30).await?;
-    Ok(parsing::parse_mirror_list(&output))
+pub async fn crm_list(app: AppHandle) -> AppResult<Vec<MirrorInfo>> {
+    mirror_svc::crm_list(&app).await
 }
 
 /// Get the currently active mirror name from `crm current`.
 #[tauri::command]
-pub async fn crm_current() -> AppResult<String> {
-    let output = exec::run_command(system_binary::CRM, &["current"], 15).await?;
-    Ok(output.trim().to_string())
+pub async fn crm_current(app: AppHandle) -> AppResult<String> {
+    mirror_svc::crm_current(&app).await
 }
 
 /// Get the installed crm version.
 #[tauri::command]
-pub async fn crm_version() -> AppResult<String> {
-    let output = exec::run_command(system_binary::CRM, &["version"], 15).await?;
-    Ok(output.trim().to_string())
+pub async fn crm_version(app: AppHandle) -> AppResult<String> {
+    mirror_svc::crm_version(&app).await
 }
 
 /// Switch to a specific mirror using `crm use <name>`.
 #[tauri::command]
 pub async fn crm_use(app: AppHandle, name: String) -> AppResult<()> {
-    mirror_svc::validate_mirror_name(&name)?;
-    exec::run_command(system_binary::CRM, &["use", &name], 30).await?;
-
-    notifier::notify(
-        &app,
-        Category::Operation,
-        Priority::Medium,
-        NotificationKey::MirrorSwitched,
-        &[("name", &name)],
-        Some(page_route::MIRRORS),
-    );
-
-    Ok(())
+    mirror_svc::crm_use(&app, &app, &name).await
 }
 
 /// Auto-select the best mirror using `crm best [mode]`.
 #[tauri::command]
 pub async fn crm_best(app: AppHandle, mode: String) -> AppResult<()> {
-    mirror_svc::validate_best_mode(&mode)?;
-    let args = if mode.is_empty() {
-        vec!["best"]
-    } else {
-        vec!["best", &mode]
-    };
-    exec::run_command(system_binary::CRM, &args, 120).await?;
-
-    let mode_str = if mode.is_empty() { "default" } else { &mode };
-    notifier::notify(
-        &app,
-        Category::Operation,
-        Priority::Medium,
-        NotificationKey::MirrorBest,
-        &[("mode", mode_str)],
-        Some(page_route::MIRRORS),
-    );
-
-    Ok(())
+    mirror_svc::crm_best(&app, &app, &mode).await
 }
 
 /// Restore the default official registry using `crm default`.
 #[tauri::command]
 pub async fn crm_default(app: AppHandle) -> AppResult<()> {
-    exec::run_command(system_binary::CRM, &["default"], 30).await?;
-
-    notifier::notify(
-        &app,
-        Category::Operation,
-        Priority::Low,
-        NotificationKey::MirrorReset,
-        &[],
-        Some(page_route::MIRRORS),
-    );
-
-    Ok(())
+    mirror_svc::crm_default(&app, &app).await
 }
 
 /// Test mirror latency using `crm test [name]`.
 #[tauri::command]
-pub async fn crm_test(name: Option<String>) -> AppResult<CrmTestResult> {
-    if let Some(ref n) = name {
-        mirror_svc::validate_mirror_name(n)?;
-    }
-    let args = match &name {
-        Some(n) => vec!["test", n],
-        None => vec!["test"],
-    };
-    let output = exec::run_command(system_binary::CRM, &args, 120).await?;
-    Ok(parsing::parse_test_results(&output))
+pub async fn crm_test(app: AppHandle, name: Option<String>) -> AppResult<CrmTestResult> {
+    mirror_svc::crm_test(&app, name.as_deref()).await
 }
 
 #[cfg(test)]

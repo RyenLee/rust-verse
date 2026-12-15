@@ -116,7 +116,7 @@ export function useSmoothScroll(
           eased = 1 - Math.pow(1 - progress, 3)
       }
 
-      container[prop] = start + change * eased
+      container![prop] = start + change * eased
 
       if (progress < 1) {
         requestAnimationFrame(animate)

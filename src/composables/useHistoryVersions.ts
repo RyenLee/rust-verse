@@ -40,12 +40,12 @@ export function useHistoryVersions() {
     installToolchain,
   } = useRustup()
 
-  async function syncFromManifests() {
+  async function syncFromManifests(channel?: string) {
     syncing.value = true
     syncError.value = null
     try {
       const count = await invokeSyncFromManifests()
-      await refresh()
+      await refresh(channel)
       return count
     } catch (e: unknown) {
       syncError.value = extractErrorMessage(e)

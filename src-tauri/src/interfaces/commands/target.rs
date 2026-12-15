@@ -1,68 +1,35 @@
 //! Target management commands — thin forwarding layer.
+//!
+//! All business logic lives in `application::services::target`.
 
 use tauri::{AppHandle, State};
 
+use crate::application::services::target as target_svc;
 use crate::domain::error::AppResult;
-use crate::domain::notification::{Category, NotificationKey, Priority};
-use crate::domain::parsing;
-use crate::infrastructure::exec;
-use crate::infrastructure::notifier;
 use crate::state::AppState;
 
 // Re-export for backward compatibility
-pub use crate::domain::entity::TargetInfo;
+pub use crate::domain::toolchain::entity::TargetInfo;
 #[allow(unused_imports)]
-pub use crate::domain::parsing::parse_target_list;
+pub use crate::domain::toolchain::parsing::parse_target_list;
 
 /// List targets for a toolchain.
 #[tauri::command]
 pub async fn list_targets(
+    app: AppHandle,
     rustup_path: String,
     toolchain: String,
     state: State<'_, AppState>,
 ) -> AppResult<Vec<TargetInfo>> {
-    crate::infrastructure::system::env::validate_rust_binary(&rustup_path)
-        .map_err(|e| crate::domain::error::AppError::Command(e))?;
-
-    let cache_key = format!("target_list:{}:{}", rustup_path, toolchain);
-    if let Some(cached_json) = state.query_cache.get(&cache_key) {
-        if let Ok(targets) = serde_json::from_str::<Vec<TargetInfo>>(&cached_json) {
-            return Ok(targets);
-        }
-    }
-
-    let output = match exec::run_command(
+    let parsing = state.config_cache.get_parsing(&*state.store);
+    target_svc::list_targets(
+        &app,
+        &*state.query_cache,
+        &parsing,
         &rustup_path,
-        &["target", "list", "--toolchain", &toolchain],
-        30,
+        &toolchain,
     )
     .await
-    {
-        Ok(out) => out,
-        Err(crate::domain::error::AppError::Command(msg)) => {
-            let lower = msg.to_lowercase();
-            if lower.contains("missing manifest") {
-                return Err(crate::domain::error::AppError::Command(format!(
-                    "Toolchain '{toolchain}' is corrupted or incomplete. \
-                    Please reinstall it via 'rustup toolchain uninstall {toolchain}' then 'rustup toolchain install {toolchain}'."
-                )));
-            }
-            return Err(crate::domain::error::AppError::Command(msg));
-        }
-        Err(e) => return Err(e),
-    };
-    let db_parsing = state.config_cache.get_parsing(&*state.store);
-    let targets = parsing::parse_target_list(
-        &output,
-        &db_parsing.installed_marker,
-        &db_parsing.default_marker,
-    );
-
-    if let Ok(json) = serde_json::to_string(&targets) {
-        state.query_cache.set(cache_key, json);
-    }
-
-    Ok(targets)
 }
 
 /// Add a target to a toolchain.
@@ -74,60 +41,20 @@ pub async fn add_target(
     toolchain: String,
     target: String,
 ) -> AppResult<()> {
-    crate::infrastructure::system::env::validate_rust_binary(&rustup_path)
-        .map_err(|e| crate::domain::error::AppError::Command(e))?;
-
-    // ── Set running flag & reset cancel flag ──
-    {
-        let mut running = state.task_state.running.lock().unwrap();
-        if *running {
-            return Err(crate::domain::error::AppError::Command(
-                "Another installation or update task is already in progress.".to_string(),
-            ));
-        }
-        *running = true;
-    }
-    state
-        .task_state
-        .cancel_flag
-        .store(false, std::sync::atomic::Ordering::SeqCst);
-    let cancel_notify = state.task_state.cancel_notify.clone();
-
-    let (locale_key, log_event, finished_event) = {
-        let events = state.config_cache.get_events(&*state.store);
-        let locale_key = state.config_cache.get_locale(&*state.store);
-        (locale_key, events.install_log, events.install_finished)
-    };
-
-    let result = exec::run_command_with_cancel(
-        app.clone(),
-        &rustup_path,
-        &["target", "add", &target, "--toolchain", &toolchain],
-        &locale_key,
-        &log_event,
-        &finished_event,
-        120,
-        cancel_notify,
-    )
-    .await;
-
-    // ── Clear running flag ──
-    *state.task_state.running.lock().unwrap() = false;
-    state.query_cache.invalidate_all();
-
-    result?;
-
-    let display_target = target.clone();
-    notifier::notify(
+    let events = state.config_cache.get_events(&*state.store);
+    let locale_key = state.config_cache.get_locale(&*state.store);
+    target_svc::add_target(
         &app,
-        Category::Operation,
-        Priority::Low,
-        NotificationKey::TargetAdded,
-        &[("name", &display_target), ("toolchain", &toolchain)],
-        Some("/targets"),
-    );
-
-    Ok(())
+        &app,
+        &*state.query_cache,
+        &state.task_state,
+        &events,
+        &locale_key,
+        &rustup_path,
+        &toolchain,
+        &target,
+    )
+    .await
 }
 
 /// Remove a target from a toolchain.
@@ -139,60 +66,20 @@ pub async fn remove_target(
     toolchain: String,
     target: String,
 ) -> AppResult<()> {
-    crate::infrastructure::system::env::validate_rust_binary(&rustup_path)
-        .map_err(|e| crate::domain::error::AppError::Command(e))?;
-
-    // ── Set running flag & reset cancel flag ──
-    {
-        let mut running = state.task_state.running.lock().unwrap();
-        if *running {
-            return Err(crate::domain::error::AppError::Command(
-                "Another installation or update task is already in progress.".to_string(),
-            ));
-        }
-        *running = true;
-    }
-    state
-        .task_state
-        .cancel_flag
-        .store(false, std::sync::atomic::Ordering::SeqCst);
-    let cancel_notify = state.task_state.cancel_notify.clone();
-
-    let (locale_key, log_event, finished_event) = {
-        let events = state.config_cache.get_events(&*state.store);
-        let locale_key = state.config_cache.get_locale(&*state.store);
-        (locale_key, events.install_log, events.install_finished)
-    };
-
-    let result = exec::run_command_with_cancel(
-        app.clone(),
-        &rustup_path,
-        &["target", "remove", &target, "--toolchain", &toolchain],
-        &locale_key,
-        &log_event,
-        &finished_event,
-        60,
-        cancel_notify,
-    )
-    .await;
-
-    // ── Clear running flag ──
-    *state.task_state.running.lock().unwrap() = false;
-    state.query_cache.invalidate_all();
-
-    result?;
-
-    let display_target = target.clone();
-    notifier::notify(
+    let events = state.config_cache.get_events(&*state.store);
+    let locale_key = state.config_cache.get_locale(&*state.store);
+    target_svc::remove_target(
         &app,
-        Category::Operation,
-        Priority::Low,
-        NotificationKey::TargetRemoved,
-        &[("name", &display_target), ("toolchain", &toolchain)],
-        Some("/targets"),
-    );
-
-    Ok(())
+        &app,
+        &*state.query_cache,
+        &state.task_state,
+        &events,
+        &locale_key,
+        &rustup_path,
+        &toolchain,
+        &target,
+    )
+    .await
 }
 
 #[cfg(test)]

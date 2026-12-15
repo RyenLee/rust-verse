@@ -7,21 +7,22 @@ import { useRustup, type EnvCheck } from '@/composables/useRustup'
 import { useAppStore } from '@/composables/useAppStore'
 import { useStore } from '@/store'
 import { appLog } from '@/composables/useLogger'
+import { extractErrorMessage } from '@/composables/useError'
 
 // Safely initialize i18n
-let t: ReturnType<typeof useI18n>['t']
+let t: (key: string, ...args: unknown[]) => string
 try {
   const i18n = useI18n()
   t = i18n.t
 } catch {
-  t = ((key: string) => key) as any
+  t = (key: string) => key
 }
 
 // Safely initialize stores and composables
 let checkEnv: ReturnType<typeof useRustup>['checkEnv']
 let refreshProcessPath: ReturnType<typeof useRustup>['refreshProcessPath']
 let initTheme: ReturnType<typeof useAppStore>['initTheme']
-let store: ReturnType<typeof useStore>
+let store: Pick<ReturnType<typeof useStore>, 'appName' | 'appVersion'>
 
 try {
   const rustup = useRustup()
@@ -40,7 +41,7 @@ try {
 try {
   store = useStore()
 } catch {
-  store = { appVersion: 'unknown', appName: 'RustVerse' } as any
+  store = { appVersion: 'unknown', appName: 'RustVerse' }
 }
 
 type Phase = 'idle' | 'detecting' | 'not-configured' | 'installing' | 'install-failed' | 'configured'
@@ -104,8 +105,8 @@ async function handleDetect() {
         `Environment check: rustup=${envCheck.value.rustup_installed}, cargo=${envCheck.value.cargo_installed}`
       )
     }
-  } catch (e: any) {
-    detectError.value = e?.message || e?.toString?.() || String(e)
+  } catch (e: unknown) {
+    detectError.value = extractErrorMessage(e)
     phase.value = 'idle'
     appLog.error('welcome-detect', `Detection failed: ${detectError.value}`)
   } finally {
@@ -156,9 +157,9 @@ async function handleInstall() {
       phase.value = 'install-failed'
       appLog.warn('welcome-install', 'Install completed but rustup/cargo not found in environment')
     }
-  } catch (e: any) {
+  } catch (e: unknown) {
     clearInterval(progressInterval)
-    const msg = e?.message || e?.toString?.() || String(e)
+    const msg = extractErrorMessage(e)
     installError.value = msg
     phase.value = 'install-failed'
     appLog.error('welcome-install', `Install failed: ${msg}`)

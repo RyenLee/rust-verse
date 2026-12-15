@@ -17,10 +17,10 @@
 
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::domain::constants::{log_module, proxy_env_var, proxy_type};
 use crate::domain::repository::DataStore;
-use crate::infrastructure::logger;
 use crate::domain::settings::UserSettings;
+use crate::domain::toolchain::constants::{log_module, proxy_env_var, proxy_type};
+use crate::infrastructure::logger;
 
 // ── Global instance ──
 
@@ -35,23 +35,33 @@ static PROXY_RESOLVER: OnceLock<ProxyResolver> = OnceLock::new();
 pub fn init_proxy_resolver(db: redb::Database) {
     let store: Arc<dyn DataStore> =
         Arc::new(crate::infrastructure::db::RedbDataStore::new(Arc::new(db)));
-    PROXY_RESOLVER
-        .set(ProxyResolver {
-            cache: Mutex::new(CachedEntry::Empty),
-            store,
-        })
-        .expect("ProxyResolver already initialized");
+    // 重复初始化时保留首次实例（OnceLock::set 返回 Err，记录警告）。
+    match PROXY_RESOLVER.set(ProxyResolver {
+        cache: Mutex::new(CachedEntry::Empty),
+        store,
+    }) {
+        Ok(()) => {}
+        Err(_) => logger::logger().warn(
+            log_module::PROXY,
+            "proxy resolver re-init ignored, keeping first instance",
+        ),
+    }
 }
 
 /// Initialize the global proxy resolver from a `DataStore` (preferred).
 #[allow(dead_code)]
 pub fn init_proxy_resolver_with_store(store: Arc<dyn DataStore>) {
-    PROXY_RESOLVER
-        .set(ProxyResolver {
-            cache: Mutex::new(CachedEntry::Empty),
-            store,
-        })
-        .expect("ProxyResolver already initialized");
+    // 重复初始化时保留首次实例（OnceLock::set 返回 Err，记录警告）。
+    match PROXY_RESOLVER.set(ProxyResolver {
+        cache: Mutex::new(CachedEntry::Empty),
+        store,
+    }) {
+        Ok(()) => {}
+        Err(_) => logger::logger().warn(
+            log_module::PROXY,
+            "proxy resolver re-init ignored, keeping first instance",
+        ),
+    }
 }
 
 /// Obtain the currently active proxy configuration.
@@ -117,7 +127,10 @@ pub fn apply_to_current_process(config: &ProxyConfig) {
                 std::env::remove_var(proxy_env_var::NO_PROXY);
                 std::env::remove_var(proxy_env_var::NO_PROXY_LOWER);
             }
-            logger::logger().info(log_module::PROXY, "current process proxy env vars cleared (direct)");
+            logger::logger().info(
+                log_module::PROXY,
+                "current process proxy env vars cleared (direct)",
+            );
         }
         ProxyConfig::System => {
             unsafe {
@@ -128,7 +141,10 @@ pub fn apply_to_current_process(config: &ProxyConfig) {
                 std::env::remove_var(proxy_env_var::ALL_PROXY);
                 std::env::remove_var(proxy_env_var::ALL_PROXY_LOWER);
             }
-            logger::logger().info(log_module::PROXY, "current process proxy env vars cleared (system mode – OS handles proxy)");
+            logger::logger().info(
+                log_module::PROXY,
+                "current process proxy env vars cleared (system mode – OS handles proxy)",
+            );
         }
         ProxyConfig::Manual { host, port } => {
             let url = format!("http://{}:{}", host, port);
@@ -138,7 +154,10 @@ pub fn apply_to_current_process(config: &ProxyConfig) {
                 std::env::set_var(proxy_env_var::HTTP_PROXY_LOWER, &url);
                 std::env::set_var(proxy_env_var::HTTPS_PROXY_LOWER, &url);
             }
-            logger::logger().info(log_module::PROXY, &format!("current process proxy set to {}", url));
+            logger::logger().info(
+                log_module::PROXY,
+                &format!("current process proxy set to {}", url),
+            );
         }
     }
 }
@@ -182,7 +201,10 @@ impl ProxyResolver {
         }
 
         // 2. Cache miss — read from database (lock still held)
-        logger::logger().info(log_module::PROXY, "cache miss – reading user settings from database");
+        logger::logger().info(
+            log_module::PROXY,
+            "cache miss – reading user settings from database",
+        );
         let config = match self.store.get_settings() {
             Some(json) => match serde_json::from_str::<UserSettings>(&json) {
                 Ok(settings) => Self::parse_settings(&settings),
@@ -206,7 +228,10 @@ impl ProxyResolver {
         // 3. Store in cache (lock still held)
         *guard = CachedEntry::Resolved(config.clone());
 
-        logger::logger().info(log_module::PROXY, &format!("resolved → {:?} (cached)", config));
+        logger::logger().info(
+            log_module::PROXY,
+            &format!("resolved → {:?} (cached)", config),
+        );
         config
     }
 }
@@ -246,7 +271,10 @@ impl ProxyResolver {
                     host: host.clone(),
                     port,
                 };
-                logger::logger().info(log_module::PROXY, &format!("proxy_type=manual → {}:{}", host, port));
+                logger::logger().info(
+                    log_module::PROXY,
+                    &format!("proxy_type=manual → {}:{}", host, port),
+                );
                 config
             }
             other => {
@@ -307,7 +335,10 @@ pub fn apply_proxy_env(cmd: &mut tokio::process::Command, config: &ProxyConfig) 
                 .env_remove(proxy_env_var::SOCKS5_PROXY_LOWER)
                 .env_remove(proxy_env_var::NO_PROXY)
                 .env_remove(proxy_env_var::NO_PROXY_LOWER);
-            logger::logger().info(log_module::PROXY, "cleared all proxy env vars (direct connection)");
+            logger::logger().info(
+                log_module::PROXY,
+                "cleared all proxy env vars (direct connection)",
+            );
         }
         ProxyConfig::System => {
             logger::logger().info(

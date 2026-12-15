@@ -97,3 +97,77 @@ impl UserSettings {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_user_settings_default_is_disabled_state() {
+        let settings = UserSettings::default();
+        assert!(!settings.minimize_to_tray);
+        assert_eq!(settings.proxy_type, "none");
+        assert_eq!(settings.proxy_host, "");
+        assert_eq!(settings.proxy_port, 0);
+        assert_eq!(settings.theme, "auto");
+        assert!(!settings.notifications.enabled);
+    }
+
+    #[test]
+    fn test_user_settings_serde_applies_defaults() {
+        let settings: UserSettings = serde_json::from_str("{}").unwrap();
+        assert!(!settings.minimize_to_tray);
+        assert_eq!(settings.proxy_type, "none");
+        assert_eq!(settings.theme, "auto");
+        assert_eq!(settings.proxy_port, 0);
+    }
+
+    #[test]
+    fn test_user_settings_validate_accepts_defaults() {
+        assert!(UserSettings::default().validate().is_ok());
+    }
+
+    #[test]
+    fn test_user_settings_validate_rejects_invalid_proxy_type() {
+        let settings = UserSettings {
+            proxy_type: "socks5".to_string(),
+            ..Default::default()
+        };
+        let err = settings.validate().unwrap_err();
+        assert!(err.contains("'socks5'"));
+        assert!(err.contains("Must be one of: none, system, manual"));
+    }
+
+    #[test]
+    fn test_user_settings_validate_rejects_invalid_theme() {
+        let settings = UserSettings {
+            theme: "solarized".to_string(),
+            ..Default::default()
+        };
+        let err = settings.validate().unwrap_err();
+        assert!(err.contains("'solarized'"));
+        assert!(err.contains("Must be one of: auto, dark, light"));
+    }
+
+    #[test]
+    fn test_user_settings_manual_proxy_with_empty_address_is_allowed() {
+        let settings = UserSettings {
+            proxy_type: "manual".to_string(),
+            ..Default::default()
+        };
+        assert!(settings.validate().is_ok());
+    }
+
+    #[test]
+    fn test_user_settings_validate_rejects_invalid_notification_priority() {
+        let settings = UserSettings {
+            notifications: NotificationsConfig {
+                default_priority: "urgent".to_string(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let err = settings.validate().unwrap_err();
+        assert!(err.contains("'urgent'"));
+    }
+}

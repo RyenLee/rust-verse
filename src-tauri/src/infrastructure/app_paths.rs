@@ -35,7 +35,7 @@
 //! └── webview_dir ← config.toml 可覆盖，默认 $EXE_DIR/webview
 //! ```
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 pub struct AppPaths {
@@ -53,22 +53,12 @@ pub struct AppPaths {
 
 static APP_PATHS: OnceLock<AppPaths> = OnceLock::new();
 
+#[derive(Default)]
 struct PathsOverrides {
     data_dir: Option<PathBuf>,
     log_dir: Option<PathBuf>,
     webview_dir: Option<PathBuf>,
     temp_dir: Option<PathBuf>,
-}
-
-impl Default for PathsOverrides {
-    fn default() -> Self {
-        Self {
-            data_dir: None,
-            log_dir: None,
-            webview_dir: None,
-            temp_dir: None,
-        }
-    }
 }
 
 struct DbConfig {
@@ -127,7 +117,7 @@ impl AppPaths {
         }
     }
 
-    fn load_toml(exe_dir: &PathBuf) -> Option<toml::Value> {
+    fn load_toml(exe_dir: &Path) -> Option<toml::Value> {
         let toml_path = exe_dir.join("config.toml");
         if !toml_path.exists() {
             return None;
@@ -136,7 +126,7 @@ impl AppPaths {
         toml::from_str(&content).ok()
     }
 
-    fn parse_paths_overrides(value: &Option<toml::Value>, exe_dir: &PathBuf) -> PathsOverrides {
+    fn parse_paths_overrides(value: &Option<toml::Value>, exe_dir: &Path) -> PathsOverrides {
         let paths = match value.as_ref().and_then(|v| v.get("paths")) {
             Some(p) => p,
             None => return PathsOverrides::default(),
@@ -211,16 +201,16 @@ impl AppPaths {
     }
 }
 
-fn shellexpand_path(s: &str, exe_dir: &PathBuf) -> PathBuf {
+fn shellexpand_path(s: &str, exe_dir: &Path) -> PathBuf {
     let expanded = s.replace("$EXE_DIR", &exe_dir.to_string_lossy()).replace(
         "$HOME",
         &dirs::home_dir()
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_default(),
     );
-    if expanded.starts_with("~/") {
+    if let Some(rest) = expanded.strip_prefix("~/") {
         if let Some(home) = dirs::home_dir() {
-            home.join(&expanded[2..])
+            home.join(rest)
         } else {
             PathBuf::from(expanded)
         }

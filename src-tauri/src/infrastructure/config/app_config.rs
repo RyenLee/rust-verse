@@ -3,11 +3,11 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use super::defaults;
+use crate::domain::toolchain::entity::{EnvVarEntryConfig, LocaleMeta};
 
 /// Top-level application configuration.
 ///
-/// Struct definitions are retained for serialization to the frontend
-/// and as the data model for `EnvVarEntryConfig` used by `db.rs`.
+/// Struct definitions are retained for serialization to the frontend.
 /// Actual data is now stored in the redb database.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 pub struct AppConfig {
@@ -95,12 +95,6 @@ pub struct LocaleConfig {
     pub meta: HashMap<String, LocaleMeta>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-pub struct LocaleMeta {
-    pub name: String,
-    pub english_name: String,
-}
-
 impl Default for LocaleConfig {
     fn default() -> Self {
         Self {
@@ -154,18 +148,10 @@ impl Default for EventsConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Default)]
 pub struct PluginsConfig {
     #[serde(default)]
     pub official: OfficialPluginsConfig,
-}
-
-impl Default for PluginsConfig {
-    fn default() -> Self {
-        Self {
-            official: OfficialPluginsConfig::default(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -218,19 +204,6 @@ impl Default for ParsingConfig {
             cargo_prefix: defaults::cargo_prefix(),
         }
     }
-}
-
-/// Metadata for a single environment variable entry in config.
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-pub struct EnvVarEntryConfig {
-    /// Recommended value
-    pub rec: Option<String>,
-    /// Default value
-    pub def: Option<String>,
-    /// Short description of what the variable does
-    pub description: String,
-    /// Important notes / warnings
-    pub notes: String,
 }
 
 /// Environment variables config, keyed by category.
@@ -342,5 +315,3 @@ pub fn build_app_config_from_db(repo: &dyn crate::domain::repository::DataStore)
         env_vars: repo.get_env_var_metas().into(),
     }
 }
-
-

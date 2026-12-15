@@ -3,9 +3,69 @@
 //! Builds metadata lists from the database and handles special env var actions
 //! (e.g., RUST_LOG level synchronization).
 
-use crate::domain::entity::EnvVarMeta;
+use crate::domain::error::{AppError, AppResult};
+use crate::domain::logging;
+use crate::domain::notification::{Category, NotificationKey, Priority};
 use crate::domain::repository::EnvVarRepository;
-use crate::infrastructure::logger;
+use crate::domain::toolchain::entity::EnvVarMeta;
+
+/// Validate an environment variable name before it is set.
+pub fn validate_env_var_name(name: &str) -> AppResult<()> {
+    if name.is_empty() {
+        return Err(AppError::Config(
+            "Variable name cannot be empty".to_string(),
+        ));
+    }
+    if name.contains('=') || name.contains('\0') {
+        return Err(AppError::Config(
+            "Variable name contains invalid characters".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// Update environment variable metadata in the database.
+///
+/// If `old_category` is provided and differs from `category`, the old entry
+/// is deleted first (handles category change / rename).
+#[allow(clippy::too_many_arguments)]
+pub fn update_env_var_meta(
+    repo: &dyn EnvVarRepository,
+    category: String,
+    name: String,
+    description: String,
+    rec: Option<String>,
+    def: Option<String>,
+    notes: String,
+    old_category: Option<String>,
+    old_name: Option<String>,
+) -> AppResult<()> {
+    if name.is_empty() {
+        return Err(AppError::Config(
+            "Variable name cannot be empty".to_string(),
+        ));
+    }
+
+    let entry = crate::domain::toolchain::entity::EnvVarEntryConfig {
+        rec,
+        def,
+        description,
+        notes,
+    };
+
+    // If category or name changed, delete the old entry first
+    if let Some(old_cat) = old_category {
+        let old_n = old_name.as_deref().unwrap_or(&name);
+        if old_cat != category || old_n != name {
+            let _ = repo.delete_env_var_meta(&old_cat, old_n);
+        }
+    }
+
+    repo.set_env_var_meta(&category, &name, &entry)
+        .map_err(|e| AppError::Config(format!("failed to update env var meta: {e}")))?;
+
+    Ok(())
+}
 
 /// Build EnvVarMeta list from the store.
 ///
@@ -70,41 +130,55 @@ pub fn build_env_var_metas_from_db(repo: &dyn EnvVarRepository) -> Vec<EnvVarMet
 }
 
 /// Handle special environment variable actions when setting.
-pub fn handle_special_env_var_set(name: &str, value: &str) {
-    match name.to_uppercase().as_str() {
-        "RUST_LOG" => {
-            if let Some(log_level) = logger::LogLevel::from_str(value) {
-                let old_level = logger::get_min_log_level_str();
-                logger::set_min_log_level(log_level);
-                logger::logger().info(
-                    "env",
-                    &format!("RUST_LOG changed from {} to {}", old_level, value),
-                );
-            } else {
-                logger::logger().warn(
-                    "env",
-                    &format!("Invalid RUST_LOG value: '{}', using default", value),
-                );
-            }
+pub fn handle_special_env_var_set(
+    notifier: &dyn crate::domain::ports::Notifier,
+    name: &str,
+    value: &str,
+) {
+    if name.to_uppercase().as_str() == "RUST_LOG" {
+        if let Some(log_level) = logging::LogLevel::parse(value) {
+            let old_level = logging::get_min_log_level_str();
+            logging::set_min_log_level(log_level);
+            logging::logger().info(
+                "env",
+                &format!("RUST_LOG changed from {} to {}", old_level, value),
+            );
+        } else {
+            logging::logger().warn(
+                "env",
+                &format!("Invalid RUST_LOG value: '{}', using default", value),
+            );
         }
-        _ => {}
     }
+
+    notifier.notify(
+        Category::Operation,
+        Priority::Low,
+        NotificationKey::EnvVarSet,
+        &[("name", name), ("value", value)],
+        Some("/env-vars"),
+    );
 }
 
 /// Handle special environment variable actions when removing.
-pub fn handle_special_env_var_remove(name: &str) {
-    match name.to_uppercase().as_str() {
-        "RUST_LOG" => {
-            let old_level = logger::get_min_log_level_str();
-            logger::set_min_log_level(logger::LogLevel::Error);
-            logger::logger().info(
-                "env",
-                &format!(
-                    "RUST_LOG removed, log level reset from {} to ERROR",
-                    old_level
-                ),
-            );
-        }
-        _ => {}
+pub fn handle_special_env_var_remove(notifier: &dyn crate::domain::ports::Notifier, name: &str) {
+    if name.to_uppercase().as_str() == "RUST_LOG" {
+        let old_level = logging::get_min_log_level_str();
+        logging::set_min_log_level(logging::LogLevel::Error);
+        logging::logger().info(
+            "env",
+            &format!(
+                "RUST_LOG removed, log level reset from {} to ERROR",
+                old_level
+            ),
+        );
     }
+
+    notifier.notify(
+        Category::Operation,
+        Priority::Low,
+        NotificationKey::EnvVarRemoved,
+        &[("name", name)],
+        Some("/env-vars"),
+    );
 }

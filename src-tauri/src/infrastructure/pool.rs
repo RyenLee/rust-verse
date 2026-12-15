@@ -128,27 +128,30 @@ impl MultiDbRegistry {
 
     /// Register a named pool.
     pub fn register(&self, name: &str, pool: Arc<dyn DbPool>) {
-        let mut pools = self.pools.write().unwrap();
+        let mut pools = self.pools.write().unwrap_or_else(|e| e.into_inner());
         pools.insert(name.to_string(), pool);
     }
 
     /// Register the config pool (redb-specific).
     pub fn register_config_pool(&self, pool: Arc<RedbPool>) {
         self.register("config", pool.clone());
-        let mut config = self.config_pool.write().unwrap();
+        let mut config = self.config_pool.write().unwrap_or_else(|e| e.into_inner());
         *config = Some(pool);
     }
 
     /// Get a pool by name.
     #[allow(dead_code)]
     pub fn get_pool(&self, name: &str) -> Option<Arc<dyn DbPool>> {
-        let pools = self.pools.read().unwrap();
+        let pools = self.pools.read().unwrap_or_else(|e| e.into_inner());
         pools.get(name).cloned()
     }
 
     /// Get the config RedbPool directly.
     pub fn config_pool(&self) -> Option<Arc<RedbPool>> {
-        self.config_pool.read().unwrap().clone()
+        self.config_pool
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// Get a redb Database handle from the config pool.

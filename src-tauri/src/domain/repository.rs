@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use crate::domain::error::AppError;
-use crate::infrastructure::config::EnvVarEntryConfig;
+use crate::domain::toolchain::entity::EnvVarEntryConfig;
 
 // ── RepositoryError ──────────────────────────────────────────────────────
 
@@ -105,12 +105,20 @@ pub trait NotificationRepository: Send + Sync {
     /// 分页列出通知，按 ID 降序（最新在前）。
     fn notification_list_paginated(
         &self,
-        limit: usize,
-        offset: usize,
-    ) -> Result<Vec<(u64, String)>, RepositoryError>;
+        _limit: usize,
+        _offset: usize,
+    ) -> Result<Vec<(u64, String)>, RepositoryError> {
+        Err(RepositoryError::Database(
+            "not supported by this store".into(),
+        ))
+    }
 
-    /// 获取通知总数（O(1) 计数器查询，不遍历全表）。
-    fn notification_count(&self) -> Result<u64, RepositoryError>;
+    /// 获取通知总数（全表扫描计数，依赖自动清理控制规模）。
+    fn notification_count(&self) -> Result<u64, RepositoryError> {
+        Err(RepositoryError::Database(
+            "not supported by this store".into(),
+        ))
+    }
 
     /// 标记为已读。
     fn notification_mark_read(&self, id: u64) -> Result<(), RepositoryError>;
@@ -129,7 +137,11 @@ pub trait NotificationRepository: Send + Sync {
 
     /// 删除所有已读且创建时间早于 `cutoff_ms`（Unix 毫秒时间戳）的通知。
     /// 返回已删除的数量。
-    fn notification_delete_read_before(&self, cutoff_ms: i64) -> Result<u64, RepositoryError>;
+    fn notification_delete_read_before(&self, _cutoff_ms: i64) -> Result<u64, RepositoryError> {
+        Err(RepositoryError::Database(
+            "not supported by this store".into(),
+        ))
+    }
 }
 
 // ── SettingsRepository ───────────────────────────────────────────────────

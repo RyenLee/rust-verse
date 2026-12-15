@@ -3,13 +3,23 @@ use std::sync::Arc;
 
 use redb::{Database, TableDefinition};
 
-use crate::domain::constants::{channel, file_name, log_module, manifest_parse, table_name, url};
 use crate::domain::error::{AppError, AppResult};
+use crate::domain::toolchain::constants::{
+    channel, file_name, log_module, manifest_parse, table_name, url,
+};
 use crate::infrastructure::http_client;
 
 const TABLE_STABLE: TableDefinition<&str, &str> = TableDefinition::new(table_name::HISTVER_STABLE);
 const TABLE_BETA: TableDefinition<&str, &str> = TableDefinition::new(table_name::HISTVER_BETA);
-const TABLE_NIGHTLY: TableDefinition<&str, &str> = TableDefinition::new(table_name::HISTVER_NIGHTLY);
+const TABLE_NIGHTLY: TableDefinition<&str, &str> =
+    TableDefinition::new(table_name::HISTVER_NIGHTLY);
+
+/// manifests.txt 下载重试次数（含首次尝试）
+const MANIFEST_RETRY_ATTEMPTS: u32 = 3;
+/// 单次请求超时，避免共享客户端 300s 超时把 UI 上的“同步”拖成假死
+const MANIFEST_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+/// 线性退避基数：第 n 次失败后等待 n * 800ms
+const MANIFEST_RETRY_BACKOFF: std::time::Duration = std::time::Duration::from_millis(800);
 
 fn is_stable_version(s: &str) -> bool {
     let parts: Vec<&str> = s.split('.').collect();
@@ -53,31 +63,29 @@ fn parse_manifests_body(body: &str) -> BTreeMap<&str, Vec<(String, String)>> {
         };
 
         if inner == channel::NIGHTLY {
-            grouped
-                .get_mut(channel::NIGHTLY)
-                .expect("nightly key must exist in grouped map")
-                .push((date.to_string(), inner.to_string()));
+            if let Some(list) = grouped.get_mut(channel::NIGHTLY) {
+                list.push((date.to_string(), inner.to_string()));
+            }
         } else if is_beta_version(inner) {
-            grouped
-                .get_mut(channel::BETA)
-                .expect("beta key must exist in grouped map")
-                .push((date.to_string(), inner.to_string()));
-        } else if is_stable_version(inner) {
-            grouped
-                .get_mut(channel::STABLE)
-                .expect("stable key must exist in grouped map")
-                .push((date.to_string(), inner.to_string()));
+            if let Some(list) = grouped.get_mut(channel::BETA) {
+                list.push((date.to_string(), inner.to_string()));
+            }
+        } else if is_stable_version(inner)
+            && let Some(list) = grouped.get_mut(channel::STABLE)
+        {
+            list.push((date.to_string(), inner.to_string()));
         }
     }
 
     grouped
 }
 
-async fn fetch_manifests() -> AppResult<String> {
+async fn fetch_manifests_once() -> AppResult<String> {
     let client = http_client::http_client();
 
     let resp = client
         .get(url::MANIFESTS)
+        .timeout(MANIFEST_REQUEST_TIMEOUT)
         .send()
         .await
         .map_err(|e| AppError::Network(format!("Failed to download manifests.txt: {}", e)))?;
@@ -93,6 +101,26 @@ async fn fetch_manifests() -> AppResult<String> {
     resp.text()
         .await
         .map_err(|e| AppError::Network(format!("Failed to read manifests.txt body: {}", e)))
+}
+
+/// 带退避重试的 manifests.txt 下载：网络抖动/超时属于常见失败，
+/// 单次失败不应直接让历史版本列表保持空白。
+async fn fetch_manifests() -> AppResult<String> {
+    let mut last_err = None;
+
+    for attempt in 1..=MANIFEST_RETRY_ATTEMPTS {
+        match fetch_manifests_once().await {
+            Ok(body) => return Ok(body),
+            Err(e) => {
+                last_err = Some(e);
+                if attempt < MANIFEST_RETRY_ATTEMPTS {
+                    tokio::time::sleep(MANIFEST_RETRY_BACKOFF * attempt).await;
+                }
+            }
+        }
+    }
+
+    Err(last_err.unwrap_or_else(|| AppError::Network("manifests.txt unavailable".into())))
 }
 
 fn save_manifest_files(
@@ -116,13 +144,14 @@ fn save_manifest_files(
 
         let content: Vec<String> = entries
             .iter()
-            .map(|(date, version)| format!("{}{}{}", date, manifest_parse::DATE_VERSION_SEP, version))
+            .map(|(date, version)| {
+                format!("{}{}{}", date, manifest_parse::DATE_VERSION_SEP, version)
+            })
             .collect();
         let file_content = content.join(manifest_parse::FILE_ENTRY_SEP);
 
-        std::fs::write(&file_path, &file_content).map_err(|e| {
-            AppError::Command(format!("Failed to write {}: {}", file_name_str, e))
-        })?;
+        std::fs::write(&file_path, &file_content)
+            .map_err(|e| AppError::Command(format!("Failed to write {}: {}", file_name_str, e)))?;
 
         total += entries.len();
     }
@@ -188,7 +217,10 @@ pub async fn do_sync_all_from_manifests(db: &Database) -> AppResult<u64> {
             }
         }
         write_tx.commit().map_err(|e| {
-            AppError::Command(format!("Failed to commit {} release data: {}", channel_key, e))
+            AppError::Command(format!(
+                "Failed to commit {} release data: {}",
+                channel_key, e
+            ))
         })?;
 
         total += entries.len() as u64;

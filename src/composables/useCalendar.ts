@@ -86,12 +86,11 @@ export function generateCalendarGrid(
 }
 
 /** Composable providing reactive calendar state and navigation */
-export function useCalendar(initialDate?: string | null) {
+export function useCalendar() {
   const viewYear = ref(0)
   const viewMonth = ref(0)
 
   const today = todayStr()
-  const parsed = parseDate(initialDate ?? null)
 
   /** Initialize or re-center view to a given date (or today) */
   function initView(date: string | null) {

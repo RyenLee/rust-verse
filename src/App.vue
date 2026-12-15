@@ -13,12 +13,12 @@ import WelcomeView from './views/WelcomeView.vue'
 import { useAppStore } from './composables/useAppStore'
 import { useStore } from './store'
 import { useRustup, type EnvCheck } from './composables/useRustup'
-import { useToast } from './composables/useToast'
 import { useDataRefresh } from './composables/useDataRefresh'
 import { appLog } from './composables/useLogger'
 import { withTimeout } from './composables/useWithTimeout'
 import { initLocale } from './locales'
 import { useAppUpdater } from './composables/useAppUpdater'
+import { extractErrorMessage } from './composables/useError'
 
 const { t } = useI18n()
 const { checkEnv, refreshProcessPath, uninstallRustup } = useRustup()
@@ -101,7 +101,7 @@ const showUninstallProgress = ref(false)
 const uninstallProgressStatus = ref<'running' | 'success' | 'error'>('running')
 const uninstallProgressLines = ref<string[]>([])
 const uninstallProgressStatusText = ref('')
-const { isDark, initTheme, toggleTheme, restoreWindowBounds, setupWindowBoundsListener } = useAppStore()
+const { initTheme, restoreWindowBounds, setupWindowBoundsListener } = useAppStore()
 
 // === Error boundary for WelcomeView ===
 const welcomeError = ref<string | null>(null)
@@ -117,14 +117,14 @@ function skipToMain() {
   router.push('/')
 }
 
-onErrorCaptured((err: unknown, instance, info) => {
+onErrorCaptured((err: unknown, _instance, info) => {
   const msg = err instanceof Error ? err.message : String(err)
   const stack = err instanceof Error ? err.stack : null
   logStartupError('welcome-render', `${msg} [info: ${info}]`)
 
   if (phase.value === 'welcome') {
     welcomeError.value = msg
-    welcomeErrorStack.value = stack
+    welcomeErrorStack.value = stack ?? null
   }
 
   return false
@@ -268,8 +268,8 @@ async function handleUninstallRustup() {
       router.push('/')
       phase.value = 'welcome'
     }, 2000)
-  } catch (e: any) {
-    const msg = e?.message || e?.toString?.() || String(e)
+  } catch (e: unknown) {
+    const msg = extractErrorMessage(e)
     const errorLines = msg
       .replace(/^command execution failed:\s*/, '')
       .split('\n')
@@ -446,8 +446,8 @@ async function scheduleAutoUpdateCheck() {
       } else {
         logStartup('auto-update', 'App is up to date')
       }
-    } catch (e: any) {
-      logStartup('auto-update', `Update check failed: ${e?.message || e}`)
+    } catch (e: unknown) {
+      logStartup('auto-update', `Update check failed: ${extractErrorMessage(e)}`)
     }
   }, 60_000)
 }

@@ -1,6 +1,9 @@
 name: Test
 
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 concurrency:
@@ -15,7 +18,7 @@ jobs:
       - uses: actions/checkout@v6.0.2
       - uses: pnpm/action-setup@v6.0.8
         with:
-          version: 10
+          version: 12
           run_install: true
 
       - name: Use Node.js
@@ -24,5 +27,56 @@ jobs:
           node-version: 26
           cache: "pnpm"
 
+      - name: Layering guard (domain/application must not depend on infrastructure/tauri)
+        run: |
+          grep -rnE 'use (crate::infrastructure|tauri)|crate::infrastructure::|tauri::' src-tauri/src/domain src-tauri/src/application
+          rc=$?
+          if [ "$rc" -eq 0 ]; then
+            echo "::error::layering violation: domain/application must not reference infrastructure or tauri"
+            exit 1
+          elif [ "$rc" -gt 1 ]; then
+            # grep itself failed (missing dir/permissions) — fail loudly, never silently pass
+            exit "$rc"
+          fi
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Type check
+        run: pnpm type-check
+
       - name: Run unit tests
         run: pnpm test
+
+  rust:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6.0.2
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Format check
+        working-directory: src-tauri
+        run: cargo fmt --check
+
+      - name: Clippy (deny warnings)
+        working-directory: src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run Rust tests
+        working-directory: src-tauri
+        run: cargo test

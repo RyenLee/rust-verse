@@ -1,12 +1,13 @@
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use tauri::{AppHandle, Emitter};
-use tokio::sync::Notify;
 
-#[cfg_attr(target_os = "windows", allow(unused_imports))]
-use crate::domain::constants::{channel, event_name, file_name, installer, installer_platform, log_module, path_segment, system_binary, url};
 use crate::domain::error::{AppError, AppResult};
+#[cfg_attr(target_os = "windows", allow(unused_imports))]
+use crate::domain::toolchain::constants::{
+    channel, event_name, file_name, installer, installer_platform, log_module, path_segment,
+    system_binary, url,
+};
 use crate::infrastructure::logger;
 
 fn install_log(app: &AppHandle, msg: impl AsRef<str>) {
@@ -43,12 +44,7 @@ fn get_installer_meta() -> InstallerMeta {
         installer_platform::TARGET_X86_64_DARWIN
     };
     InstallerMeta {
-        url: format!(
-            "{}{}/{}",
-            url::RUSTUP_DIST,
-            arch,
-            file_name::RUSTUP_INIT
-        ),
+        url: format!("{}{}/{}", url::RUSTUP_DIST, arch, file_name::RUSTUP_INIT),
         file_name: file_name::RUSTUP_INIT,
     }
 }
@@ -61,12 +57,7 @@ fn get_installer_meta() -> InstallerMeta {
         installer_platform::TARGET_X86_64_LINUX
     };
     InstallerMeta {
-        url: format!(
-            "{}{}/{}",
-            url::RUSTUP_DIST,
-            arch,
-            file_name::RUSTUP_INIT
-        ),
+        url: format!("{}{}/{}", url::RUSTUP_DIST, arch, file_name::RUSTUP_INIT),
         file_name: file_name::RUSTUP_INIT,
     }
 }
@@ -183,14 +174,14 @@ pub fn cleanup_stale_cache() -> AppResult<()> {
 
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_file() {
-            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                if name == current_file {
-                    continue;
-                }
-                if name.starts_with("rustup-init") {
-                    let _ = std::fs::remove_file(&path);
-                }
+        if path.is_file()
+            && let Some(name) = path.file_name().and_then(|n| n.to_str())
+        {
+            if name == current_file {
+                continue;
+            }
+            if name.starts_with("rustup-init") {
+                let _ = std::fs::remove_file(&path);
             }
         }
     }
@@ -277,7 +268,11 @@ pub async fn execute_installer(app: AppHandle, installer_path: &Path) -> AppResu
     #[cfg(target_os = "windows")]
     {
         let mut child = tokio::process::Command::new(installer_path)
-            .args([installer::FLAG_YES, installer::FLAG_DEFAULT_TOOLCHAIN, channel::STABLE])
+            .args([
+                installer::FLAG_YES,
+                installer::FLAG_DEFAULT_TOOLCHAIN,
+                channel::STABLE,
+            ])
             .creation_flags(0x08000000)
             .spawn()
             .map_err(|e| AppError::Command(format!("failed to spawn installer: {e}")))?;
@@ -324,7 +319,11 @@ pub async fn execute_installer(app: AppHandle, installer_path: &Path) -> AppResu
                 .map_err(|e| AppError::Command(format!("failed to spawn installer: {e}")))?
         } else {
             tokio::process::Command::new(installer_path)
-                .args([installer::FLAG_YES, installer::FLAG_DEFAULT_TOOLCHAIN, channel::STABLE])
+                .args([
+                    installer::FLAG_YES,
+                    installer::FLAG_DEFAULT_TOOLCHAIN,
+                    channel::STABLE,
+                ])
                 .spawn()
                 .map_err(|e| AppError::Command(format!("failed to spawn installer: {e}")))?
         };
@@ -349,7 +348,7 @@ pub async fn execute_installer(app: AppHandle, installer_path: &Path) -> AppResu
 pub async fn execute_installer_with_cancel(
     app: AppHandle,
     installer_path: &Path,
-    cancel_notify: Arc<Notify>,
+    cancel: &dyn crate::domain::ports::CancelHandle,
 ) -> AppResult<()> {
     install_log(&app, "Running installer...");
 
@@ -358,12 +357,16 @@ pub async fn execute_installer_with_cancel(
         crate::infrastructure::exec::run_command_with_cancel(
             app,
             &installer_path.to_string_lossy(),
-            &[installer::FLAG_YES, installer::FLAG_DEFAULT_TOOLCHAIN, channel::STABLE],
+            &[
+                installer::FLAG_YES,
+                installer::FLAG_DEFAULT_TOOLCHAIN,
+                channel::STABLE,
+            ],
             "C",
             event_name::INSTALL_LOG,
             event_name::INSTALL_FINISHED,
             600,
-            cancel_notify,
+            cancel,
         )
         .await
     }
@@ -398,19 +401,23 @@ pub async fn execute_installer_with_cancel(
                 event_name::INSTALL_LOG,
                 event_name::INSTALL_FINISHED,
                 600,
-                cancel_notify,
+                cancel,
             )
             .await
         } else {
             crate::infrastructure::exec::run_command_with_cancel(
                 app,
                 &installer_path.to_string_lossy(),
-                &[installer::FLAG_YES, installer::FLAG_DEFAULT_TOOLCHAIN, channel::STABLE],
+                &[
+                    installer::FLAG_YES,
+                    installer::FLAG_DEFAULT_TOOLCHAIN,
+                    channel::STABLE,
+                ],
                 "C",
                 event_name::INSTALL_LOG,
                 event_name::INSTALL_FINISHED,
                 600,
-                cancel_notify,
+                cancel,
             )
             .await
         }

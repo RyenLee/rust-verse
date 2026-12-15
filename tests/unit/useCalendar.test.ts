@@ -1,7 +1,7 @@
 /**
  * Unit tests for useCalendar composable and date utilities.
  */
-import { describe, test, expect, beforeEach } from 'vitest'
+import { describe, test, expect } from 'vitest'
 import { todayStr, fmtDate, parseDate, generateCalendarGrid, useCalendar } from '../../src/composables/useCalendar'
 
 // ───────────────────────────────────────────────────────────────────

@@ -4,6 +4,7 @@ withDefaults(defineProps<{
   description?: string
   active?: boolean
 }>(), {
+  description: undefined,
   active: false,
 })
 </script>
