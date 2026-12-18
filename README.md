@@ -4,7 +4,7 @@
 
 **Rust 工具链可视化管理器** · 一站式管理工具链、组件、编译目标与 Cargo 插件
 
-[![Version](https://img.shields.io/badge/version-1.5.0-blue.svg)](CHANGES.md)
+[![Version](https://img.shields.io/badge/version-1.5.1-blue.svg)](CHANGES.md)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#构建与分发)
 [![Tauri](https://img.shields.io/badge/Tauri-2.13-24C8D8.svg)](https://tauri.app/)

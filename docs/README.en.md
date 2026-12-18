@@ -4,7 +4,7 @@
 
 **Visual Rust Toolchain Manager** · Manage toolchains, components, targets, and Cargo plugins in one place
 
-[![Version](https://img.shields.io/badge/version-1.5.0-blue.svg)](../CHANGES.md)
+[![Version](https://img.shields.io/badge/version-1.5.1-blue.svg)](../CHANGES.md)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](../LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#build--distribution)
 [![Tauri](https://img.shields.io/badge/Tauri-2.13-24C8D8.svg)](https://tauri.app/)

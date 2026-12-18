@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-18
+
+### Fixed
+
+- **App version stuck after update** — App metadata now always reports the running binary's compiled version (`env!("CARGO_PKG_VERSION")`) instead of stale `config.toml` / `config.toml.migrated` values or old database records left in the install directory after an in-place update; config files are only used for app name/description
+- **Migration version** — `migrate_from_toml` now writes the current binary version to the database instead of the legacy config file's version
+- **Build version injection** — `scripts/build-installer.cjs` now runs `bump-version.cjs` before `tauri build`; `bump-version.cjs` performs section-aware `[app]` version replacement, verifies every written file, and exits non-zero on failure
+- **Update manifest artifacts** — `scripts/generate-latest-json.cjs` now prefers the updater archive signature (e.g. `.nsis.zip.sig`), falls back to raw installer signatures, supports `x64`/`amd64` architecture aliases, and accepts `--release-tag vX.Y.Z`
+- **Restart target on Linux AppImage** — `restart_application` now prefers the `$APPIMAGE` path over the temporary mount point returned by `current_exe()`, avoiding relaunching a stale binary after update
+
+### Added
+
+- **Update verification tests** — Rust integration tests cover stale `config.toml` / `config.toml.migrated` / database version records and migration version; unit tests cover restart path resolution; frontend test verifies version consistency across `config.toml`, `package.json`, `tauri.conf.json` and `Cargo.toml`
+
 ## [1.5.0] - 2026-12-15
 
 ### Added

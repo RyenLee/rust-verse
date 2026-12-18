@@ -1002,14 +1002,14 @@
         <div class="hero-version">
           <span class="ver-label" data-lang="zh-CN">最新版本</span>
           <span class="ver-label" data-lang="en">Latest</span>
-          <span class="ver-num">v1.5.0</span>
+          <span class="ver-num">v1.5.1</span>
           <span class="ver-sep"></span>
-          <span class="ver-date">2026-12-15</span>
+          <span class="ver-date">2026-12-18</span>
         </div>
         <div class="cta-row">
           <a
             class="btn btn-primary"
-            href="https://github.com/RyenLee/rust-verse/releases/tag/v1.5.0"
+            href="https://github.com/RyenLee/rust-verse/releases/tag/v1.5.1"
             target="_blank"
             rel="noopener"
           >
@@ -1325,14 +1325,65 @@
           <h2 class="section-title" data-lang="en">Release History</h2>
         </div>
         <div class="changelog-timeline">
+          <!-- v1.5.1 -->
+          <div class="release-entry">
+            <div class="release-dot"></div>
+            <div class="release-head">
+              <span class="release-ver">v1.5.1</span>
+              <span class="release-date">2026-12-18</span>
+              <span class="release-latest" data-lang="zh-CN">最新</span>
+              <span class="release-latest" data-lang="en">Latest</span>
+            </div>
+            <div class="change-group">
+              <span class="change-group-label label-fixed" data-lang="zh-CN">修复</span>
+              <span class="change-group-label label-fixed" data-lang="en">Fixed</span>
+              <ul class="change-list">
+                <li data-lang="zh-CN">
+                  更新后版本号仍显示旧版本 — 应用版本号统一取运行二进制编译期版本，忽略升级后遗留的 config.toml /
+                  config.toml.migrated 与陈旧数据库记录，配置文件仅用于名称与描述
+                </li>
+                <li data-lang="en">
+                  App version stuck after update — App metadata now always reports the running binary's compiled
+                  version, ignoring stale config.toml / config.toml.migrated and old database records; config files
+                  are only used for name and description
+                </li>
+                <li data-lang="zh-CN">
+                  构建版本注入 — 本地打包前强制同步版本号，bump-version 改为按 [app] 段替换并校验写入结果，失败即退出
+                </li>
+                <li data-lang="en">
+                  Build version injection — Local packaging now syncs versions before build; bump-version replaces only
+                  the [app] section, verifies written files, and exits non-zero on failure
+                </li>
+                <li data-lang="zh-CN">
+                  更新清单与重启 — 更新清单优先选择 updater 归档签名并兼容架构/tag 参数；Linux AppImage 重启优先使用
+                  APPIMAGE 路径，避免启动旧实例
+                </li>
+                <li data-lang="en">
+                  Update manifest &amp; restart — Manifest prefers the updater archive signature with arch/tag argument
+                  fixes; Linux AppImage restart now prefers the APPIMAGE path to avoid launching a stale instance
+                </li>
+              </ul>
+            </div>
+            <div class="change-group">
+              <span class="change-group-label label-improved" data-lang="zh-CN">测试</span>
+              <span class="change-group-label label-improved" data-lang="en">Tests</span>
+              <ul class="change-list">
+                <li data-lang="zh-CN">
+                  补充版本读取、迁移版本、重启路径及构建版本一致性验证用例
+                </li>
+                <li data-lang="en">
+                  Added verification tests for version reading, migration version, restart path and build version
+                  consistency
+                </li>
+              </ul>
+            </div>
+          </div>
           <!-- v1.5.0 -->
           <div class="release-entry">
             <div class="release-dot"></div>
             <div class="release-head">
               <span class="release-ver">v1.5.0</span>
               <span class="release-date">2026-12-15</span>
-              <span class="release-latest" data-lang="zh-CN">最新</span>
-              <span class="release-latest" data-lang="en">Latest</span>
             </div>
             <div class="change-group">
               <span class="change-group-label label-improved" data-lang="zh-CN">改进</span>
