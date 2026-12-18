@@ -76,6 +76,28 @@ function loadEnv() {
   }
 }
 
+function runVersionSync() {
+  // 从 config.toml [app].version 同步 package.json / tauri.conf.json / Cargo.toml，
+  // 避免直接调用 `tauri build` 绕过 package.json 的 tauri 脚本导致安装包版本陈旧。
+  const result = spawnSync(
+    process.execPath,
+    [path.join(PROJECT_ROOT, 'scripts', 'bump-version.cjs')],
+    {
+      cwd: PROJECT_ROOT,
+      stdio: 'inherit'
+    }
+  )
+
+  if (result.error) {
+    console.error(`Failed to run bump-version: ${result.error.message}`)
+    process.exit(1)
+  }
+  if (result.status !== 0) {
+    console.error('Version sync failed (scripts/bump-version.cjs)')
+    process.exit(result.status ?? 1)
+  }
+}
+
 function runBuild(extraArgs) {
   const result = spawnSync('pnpm', ['exec', 'tauri', 'build', ...extraArgs], {
     cwd: PROJECT_ROOT,
@@ -92,4 +114,5 @@ function runBuild(extraArgs) {
 }
 
 loadEnv()
+runVersionSync()
 runBuild(process.argv.slice(2))

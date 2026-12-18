@@ -44,6 +44,35 @@ function findAppVersion(content) {
 }
 
 /**
+ * Replace app.version inside the [app] section, leaving other sections untouched.
+ * Returns the original content when no app.version line exists.
+ */
+function replaceAppVersion(content, version) {
+  const lines = content.split('\n')
+  let inAppSection = false
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim()
+
+    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+      const section = trimmed.slice(1, -1).split('.')[0]
+      inAppSection = section === 'app'
+      continue
+    }
+
+    if (inAppSection) {
+      if (trimmed.startsWith('[')) break
+      if (/^version\s*=\s*"[^"]*"/.test(trimmed)) {
+        lines[i] = lines[i].replace(/^(\s*version\s*=\s*)"[^"]*"/, `$1"${version}"`)
+        return lines.join('\n')
+      }
+    }
+  }
+
+  return content
+}
+
+/**
  * Read the canonical version from src-tauri/config.toml [app].
  * This is the canonical version source; exits the process when it
  * cannot be determined (same contract as the original bump-version
@@ -125,4 +154,10 @@ function readReleaseNotes(version) {
   }
 }
 
-module.exports = { findAppVersion, readCanonicalVersion, readVersion, readReleaseNotes }
+module.exports = {
+  findAppVersion,
+  replaceAppVersion,
+  readCanonicalVersion,
+  readVersion,
+  readReleaseNotes
+}

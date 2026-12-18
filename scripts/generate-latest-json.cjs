@@ -27,25 +27,27 @@ const REPO = process.env.GITHUB_REPOSITORY || 'RyenLee/rust-verse'
 
 const { readVersion, readReleaseNotes } = require('./lib/release-info.cjs')
 
-function findSigFile(bundleDir, version, installerExt, arch) {
+function findSigFile(bundleDir, version, artifactHint, arch) {
   // Tauri generates signature files with pattern: <AppName>_<version>_<arch>[_<lang>].<ext>.sig
   try {
-    const files = fs.readdirSync(bundleDir)
+    const files = fs.readdirSync(bundleDir).filter((f) => f.endsWith('.sig'))
     // Exact version match: version surrounded by underscores or hyphens, not substring
     const versionPattern = new RegExp(`[_-]${version.replace(/\./g, '\\.')}[_-]`)
-    const sigFile = files.find((f) => {
-      if (!f.endsWith('.sig')) return false
+    const archAliases = arch ? (Array.isArray(arch) ? arch : [arch]) : []
+    const candidates = files.filter((f) => {
       if (!versionPattern.test(f)) return false
-      if (arch && !f.includes(arch)) return false
-      if (installerExt && f.includes(installerExt)) return false
+      if (archAliases.length > 0 && !archAliases.some((a) => f.includes(a))) return false
       return true
     })
-    if (sigFile) {
-      return {
-        path: path.join(bundleDir, sigFile),
-        // Derive the installer name from the sig file name
-        installerName: sigFile.replace('.sig', ''),
-      }
+    if (candidates.length === 0) return null
+
+    // Prefer the updater archive signature (e.g. .nsis.zip.sig) over the raw installer.
+    const sigFile =
+      (artifactHint && candidates.find((f) => f.includes(artifactHint))) || candidates[0]
+    return {
+      path: path.join(bundleDir, sigFile),
+      // Derive the installer name from the sig file name
+      installerName: sigFile.replace(/\.sig$/, ''),
     }
   } catch { /* ignore */ }
   return null
@@ -77,7 +79,15 @@ function buildPlatformEntry(bundleDir, version, platform, installerExt, arch) {
 function main() {
   const args = process.argv.slice(2)
   const dryRun = args.includes('--dry-run') || args.includes('-n')
-  const releaseTagArg = args.find((a) => a.startsWith('--release-tag='))?.split('=')[1]
+  const releaseTagArg = (() => {
+    const eqArg = args.find((a) => a.startsWith('--release-tag='))
+    if (eqArg) return eqArg.slice('--release-tag='.length)
+    const idx = args.indexOf('--release-tag')
+    if (idx !== -1 && args[idx + 1] && !args[idx + 1].startsWith('-')) {
+      return args[idx + 1]
+    }
+    return undefined
+  })()
 
   const version = readVersion()
   const tag = releaseTagArg || process.env.RELEASE_TAG || `v${version}`
@@ -104,7 +114,13 @@ function main() {
   // Windows NSIS
   const nsisDir = path.join(bundleBase, 'nsis')
   if (fs.existsSync(nsisDir)) {
-    const entry = buildPlatformEntry(nsisDir, version, 'windows-x86_64', '.nsis.zip', 'x86_64')
+    const entry = buildPlatformEntry(
+      nsisDir,
+      version,
+      'windows-x86_64',
+      '.nsis.zip',
+      ['x86_64', 'x64']
+    )
     if (entry) {
       platforms['windows-x86_64'] = entry
       console.log(`  [windows-x86_64] ${entry.url}`)
@@ -130,7 +146,13 @@ function main() {
   // Linux (AppImage / deb)
   const appimageDir = path.join(bundleBase, 'appimage')
   if (fs.existsSync(appimageDir)) {
-    const entry = buildPlatformEntry(appimageDir, version, 'linux-x86_64', '.AppImage.tar.gz', 'x86_64')
+    const entry = buildPlatformEntry(
+      appimageDir,
+      version,
+      'linux-x86_64',
+      '.AppImage.tar.gz',
+      ['x86_64', 'amd64']
+    )
     if (entry) {
       platforms['linux-x86_64'] = entry
       console.log(`  [linux-x86_64] ${entry.url}`)
@@ -139,7 +161,7 @@ function main() {
 
   const debDir = path.join(bundleBase, 'deb')
   if (fs.existsSync(debDir)) {
-    const entry = buildPlatformEntry(debDir, version, 'linux-x86_64', '.deb', 'x86_64')
+    const entry = buildPlatformEntry(debDir, version, 'linux-x86_64', '.deb', ['x86_64', 'amd64'])
     if (entry) {
       platforms['linux-x86_64'] = entry
       console.log(`  [linux-x86_64] ${entry.url}`)

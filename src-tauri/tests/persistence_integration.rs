@@ -19,7 +19,8 @@ use rustverse_lib::domain::repository::{
 };
 use rustverse_lib::domain::toolchain::entity::EnvVarEntryConfig;
 use rustverse_lib::infrastructure::persistence::{
-    RedbDataStore, delete_simple, ensure_version_in_db, get_simple, open_or_create, set_simple,
+    RedbDataStore, delete_simple, ensure_version_in_db, get_app_metadata_for_dir, get_simple,
+    migrate_from_toml, open_or_create, set_simple,
 };
 
 // ---------------------------------------------------------------------------
@@ -484,4 +485,85 @@ fn reopen_same_file_preserves_data_and_seed_stays_idempotent() {
         );
     }
     remove_db_file(&path);
+}
+
+// ---------------------------------------------------------------------------
+// h) 应用版本号读取必须忽略升级后遗留的旧版本配置/数据库记录
+// ---------------------------------------------------------------------------
+
+fn temp_dir(tag: &str) -> PathBuf {
+    let seq = DB_SEQ.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!(
+        "rustverse_it_dir_{tag}_{}_{}",
+        std::process::id(),
+        seq
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn app_metadata_ignores_stale_config_toml_and_migrated_files() {
+    let dir = temp_dir("meta_cfg");
+    let stale_config =
+        "[app]\nname = \"RustVerse\"\nversion = \"0.0.1\"\ndescription = \"old desc\"\n";
+
+    std::fs::write(dir.join("config.toml"), stale_config).unwrap();
+    with_temp_db("meta_cfg", |store| {
+        let (name, version, description) = get_app_metadata_for_dir(store, &dir);
+        assert_eq!(name, "RustVerse");
+        assert_eq!(version, env!("CARGO_PKG_VERSION"));
+        assert_eq!(description, "old desc");
+    });
+
+    std::fs::remove_file(dir.join("config.toml")).unwrap();
+    std::fs::write(dir.join("config.toml.migrated"), stale_config).unwrap();
+    with_temp_db("meta_migrated", |store| {
+        let (_, version, description) = get_app_metadata_for_dir(store, &dir);
+        assert_eq!(version, env!("CARGO_PKG_VERSION"));
+        assert_eq!(description, "old desc");
+    });
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn app_metadata_ignores_stale_version_in_database() {
+    let dir = temp_dir("meta_db");
+    with_temp_db("meta_db", |store| {
+        store
+            .set_config(keys::APP_VERSION, "0.0.1")
+            .expect("write stale version");
+        let (_, version, _) = get_app_metadata_for_dir(store, &dir);
+        assert_eq!(version, env!("CARGO_PKG_VERSION"));
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn migrate_from_toml_writes_current_binary_version() {
+    let dir = temp_dir("migrate");
+    let toml_path = dir.join("config.toml");
+    std::fs::write(
+        &toml_path,
+        "[app]\nname = \"RustVerse\"\nversion = \"0.0.1\"\ndescription = \"old\"\n\n[binaries]\nrustup = \"custom-rustup\"\ncargo = \"cargo\"\n",
+    )
+    .unwrap();
+
+    let path = temp_db_path("migrate_db");
+    let _guard = TempDbFile(path.clone());
+    {
+        let db = open_or_create(&path).unwrap();
+        migrate_from_toml(&db, &toml_path).unwrap();
+        assert_eq!(
+            get_simple(&db, keys::APP_VERSION),
+            Some(env!("CARGO_PKG_VERSION").to_string())
+        );
+        assert_eq!(
+            get_simple(&db, keys::BIN_RUSTUP),
+            Some("custom-rustup".to_string())
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

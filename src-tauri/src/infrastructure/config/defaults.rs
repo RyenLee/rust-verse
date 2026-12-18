@@ -22,8 +22,9 @@ fn config_toml_app_field(field: &str) -> Option<String> {
 pub fn app_name() -> String {
     config_toml_app_field("name").unwrap_or_else(|| "RustVerse".to_string())
 }
+/// 运行中二进制的版本号 —— 编译期固化，不读取安装目录中可能过期的 config.toml。
 pub fn app_version() -> String {
-    config_toml_app_field("version").unwrap_or_else(|| "1.0.0".to_string())
+    env!("CARGO_PKG_VERSION").to_string()
 }
 pub fn app_description() -> String {
     config_toml_app_field("description")

@@ -350,6 +350,30 @@ pub fn reinit_terminal(
     })
 }
 
+/// Resolve the executable that should be launched after an update.
+///
+/// Linux AppImage 运行时 `current_exe()` 指向临时挂载点内的旧二进制，
+/// 更新替换的是 `$APPIMAGE` 指向的 AppImage 文件本身；重启必须优先启动它，
+/// 否则会启动旧挂载点（或启动失败），表现为更新后仍是旧版本。
+fn resolve_restart_path(
+    current_exe: std::path::PathBuf,
+    appimage: Option<std::ffi::OsString>,
+) -> std::path::PathBuf {
+    match appimage {
+        Some(path) if !path.is_empty() => std::path::PathBuf::from(path),
+        _ => current_exe,
+    }
+}
+
+fn resolve_restart_executable() -> AppResult<std::path::PathBuf> {
+    let current_exe = std::env::current_exe()
+        .map_err(|e| AppError::Command(format!("failed to get exe path: {e}")))?;
+    Ok(resolve_restart_path(
+        current_exe,
+        std::env::var_os("APPIMAGE"),
+    ))
+}
+
 /// Restart the application to apply updates.
 /// Spawns a platform-specific restart script, then exits the process.
 #[tauri::command]
@@ -357,8 +381,7 @@ pub async fn restart_application(app: tauri::AppHandle) -> AppResult<()> {
     let log = logger::logger();
     log.info(log_module::UPDATE, "Application restart requested");
 
-    let exe_path = std::env::current_exe()
-        .map_err(|e| AppError::Command(format!("failed to get exe path: {e}")))?;
+    let exe_path = resolve_restart_executable()?;
 
     app.emit(event_name::APP_RESTARTING, ()).ok();
 
@@ -409,4 +432,31 @@ pub async fn restart_application(app: tauri::AppHandle) -> AppResult<()> {
     app.exit(0);
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_restart_path;
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+
+    #[test]
+    fn restart_prefers_appimage_path_when_present() {
+        let current = PathBuf::from("/tmp/.mount_RustVe/usr/bin/rustverse");
+        let appimage = OsString::from("/home/user/RustVerse.AppImage");
+        assert_eq!(
+            resolve_restart_path(current, Some(appimage)),
+            PathBuf::from("/home/user/RustVerse.AppImage")
+        );
+    }
+
+    #[test]
+    fn restart_falls_back_to_current_exe() {
+        let current = PathBuf::from("/usr/bin/rustverse");
+        assert_eq!(resolve_restart_path(current.clone(), None), current);
+        assert_eq!(
+            resolve_restart_path(current.clone(), Some(OsString::new())),
+            current
+        );
+    }
 }

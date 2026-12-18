@@ -2,7 +2,7 @@
 
 const fs = require('fs').promises
 const path = require('path')
-const { readCanonicalVersion } = require('./lib/release-info.cjs')
+const { findAppVersion, readCanonicalVersion, replaceAppVersion } = require('./lib/release-info.cjs')
 
 async function bumpVersion() {
   const version = process.argv[2]
@@ -12,12 +12,13 @@ async function bumpVersion() {
     const configTomlPath = path.join(process.cwd(), 'src-tauri', 'config.toml')
     let configContent = await fs.readFile(configTomlPath, 'utf8')
 
-    // Replace version in [app] section
-    configContent = configContent.replace(
-      /^(version\s*=\s*)"[^"]*"/m,
-      `$1"${version}"`
-    )
-    await fs.writeFile(configTomlPath, configContent)
+    // Replace version in [app] section only (section-aware, avoids touching other tables)
+    const updatedContent = replaceAppVersion(configContent, version)
+    if (findAppVersion(updatedContent) !== version) {
+      console.error('Error: Could not update app.version in src-tauri/config.toml')
+      process.exit(1)
+    }
+    await fs.writeFile(configTomlPath, updatedContent)
     console.log(`Updated config.toml [app].version to ${version}`)
   }
 
@@ -26,46 +27,59 @@ async function bumpVersion() {
   console.log(`Canonical version from config.toml: ${canonicalVersion}`)
 
   // Function to update file if it exists
-  async function updateFile(filename, searchPattern, replacement) {
+  async function updateFile(filename, searchPattern, replacement, extractPattern) {
+    const filePath = path.join(process.cwd(), filename)
+    let fileContent
     try {
-      const filePath = path.join(process.cwd(), filename)
-      const fileContent = await fs.readFile(filePath, 'utf8')
-
-      const updatedContent = fileContent.replace(searchPattern, replacement)
-
-      await fs.writeFile(filePath, updatedContent)
-      console.log(`Updated ${filename} version to ${canonicalVersion}`)
+      fileContent = await fs.readFile(filePath, 'utf8')
     } catch (error) {
       if (error.code === 'ENOENT') {
         console.log(`Warning: ${filename} not found`)
-      } else {
-        console.error(`Error updating ${filename}:`, error.message)
+        return
       }
+      throw error
     }
+
+    const updatedContent = fileContent.replace(searchPattern, replacement)
+    const actualVersion = updatedContent.match(extractPattern)?.[1]
+    if (actualVersion !== canonicalVersion) {
+      throw new Error(
+        `Failed to update ${filename}: expected ${canonicalVersion}, got ${actualVersion ?? 'none'}`
+      )
+    }
+
+    await fs.writeFile(filePath, updatedContent)
+    console.log(`Updated ${filename} version to ${canonicalVersion}`)
   }
 
   // Update package.json
   await updateFile(
     'package.json',
     /"version":\s*"[^"]*"/,
-    `"version": "${canonicalVersion}"`
+    `"version": "${canonicalVersion}"`,
+    /"version":\s*"([^"]*)"/
   )
 
   // Update src-tauri/tauri.conf.json
   await updateFile(
     'src-tauri/tauri.conf.json',
     /"version":\s*"[^"]*"/,
-    `"version": "${canonicalVersion}"`
+    `"version": "${canonicalVersion}"`,
+    /"version":\s*"([^"]*)"/
   )
 
   // Update src-tauri/Cargo.toml
   await updateFile(
     'src-tauri/Cargo.toml',
     /^version\s*=\s*"[^"]*"/m,
-    `version = "${canonicalVersion}"`
+    `version = "${canonicalVersion}"`,
+    /^version\s*=\s*"([^"]*)"/m
   )
 
   console.log(`\nAll files synced to version ${canonicalVersion}`)
 }
 
-bumpVersion().catch(console.error)
+bumpVersion().catch((error) => {
+  console.error(error.message)
+  process.exit(1)
+})

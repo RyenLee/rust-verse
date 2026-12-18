@@ -36,11 +36,12 @@ pub fn migrate_from_toml(db: &Database, toml_path: &Path) -> Result<bool, String
             .open_table(SIMPLE)
             .map_err(|e| format!("open SIMPLE: {e}"))?;
 
+        let current_version = crate::infrastructure::config::defaults::app_version();
         table
             .insert(keys::APP_NAME, app_config.app.name.as_str())
             .map_err(|e| format!("insert app.name: {e}"))?;
         table
-            .insert(keys::APP_VERSION, app_config.app.version.as_str())
+            .insert(keys::APP_VERSION, current_version.as_str())
             .map_err(|e| format!("insert app.version: {e}"))?;
         table
             .insert(keys::APP_DESCRIPTION, app_config.app.description.as_str())
